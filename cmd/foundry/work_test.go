@@ -415,6 +415,20 @@ func TestWorkFailsAtStartupWithoutASecretFile(t *testing.T) {
 	}
 }
 
+func TestWorkFailsAtStartupOnASecretSplitAcrossLines(t *testing.T) {
+	const half = "claudeSECRETvalue"
+	w := newWorkWorld(t)
+	w.write(filepath.Join(w.home, "secrets"), "claude-oauth-token", half+"\n"+half+"\n")
+	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour)) + `]}`)
+	out, errOut, code := w.work()
+	if code != 2 || !strings.Contains(errOut, "claude-oauth-token") || w.gh().Writes != 0 {
+		t.Fatalf("code %d writes %d\n%s%s", code, w.gh().Writes, out, errOut)
+	}
+	if strings.Contains(out+errOut, half) {
+		t.Fatalf("the secret was printed\n%s%s", out, errOut)
+	}
+}
+
 func TestWorkTraceCoversOneIssueThroughShip(t *testing.T) {
 	sink := startSink(t)
 	w := newWorkWorld(t)
