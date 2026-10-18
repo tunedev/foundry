@@ -22,7 +22,8 @@ import (
 const Scope = "github.com/tunedev/foundry"
 
 // Setup installs OTLP/HTTP trace and metric providers configured by the standard OTEL_EXPORTER_OTLP_*
-// variables, and the W3C trace-context propagator. OTEL_TRACES_EXPORTER=none or OTEL_METRICS_EXPORTER=none
+// variables, and the W3C trace-context propagator. A signal with no endpoint variable set exports to
+// http://localhost:4318. OTEL_TRACES_EXPORTER=none or OTEL_METRICS_EXPORTER=none
 // leaves that signal on the no-op provider. Metrics use delta temporality. Export errors are logged, never
 // returned. The returned shutdown flushes both providers within 5s.
 func Setup(ctx context.Context, getenv func(string) string) (func(context.Context), error) {
@@ -33,7 +34,11 @@ func Setup(ctx context.Context, getenv func(string) string) (func(context.Contex
 	res := resource.NewSchemaless(attribute.String("service.name", "foundry"))
 	var stops []func(context.Context) error
 	if getenv("OTEL_TRACES_EXPORTER") != "none" {
-		exp, err := otlptracehttp.New(ctx)
+		var opts []otlptracehttp.Option
+		if unset(getenv, "TRACES") {
+			opts = append(opts, otlptracehttp.WithInsecure())
+		}
+		exp, err := otlptracehttp.New(ctx, opts...)
 		if err != nil {
 			return nil, err
 		}
@@ -42,7 +47,11 @@ func Setup(ctx context.Context, getenv func(string) string) (func(context.Contex
 		stops = append(stops, tp.Shutdown)
 	}
 	if getenv("OTEL_METRICS_EXPORTER") != "none" {
-		exp, err := otlpmetrichttp.New(ctx, otlpmetrichttp.WithTemporalitySelector(delta))
+		opts := []otlpmetrichttp.Option{otlpmetrichttp.WithTemporalitySelector(delta)}
+		if unset(getenv, "METRICS") {
+			opts = append(opts, otlpmetrichttp.WithInsecure())
+		}
+		exp, err := otlpmetrichttp.New(ctx, opts...)
 		if err != nil {
 			return nil, err
 		}
@@ -59,6 +68,11 @@ func Setup(ctx context.Context, getenv func(string) string) (func(context.Contex
 			}
 		}
 	}, nil
+}
+
+// unset reports whether neither OTEL_EXPORTER_OTLP_ENDPOINT nor the signal's own endpoint variable is set.
+func unset(getenv func(string) string, signal string) bool {
+	return getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" && getenv("OTEL_EXPORTER_OTLP_"+signal+"_ENDPOINT") == ""
 }
 
 func delta(sdkmetric.InstrumentKind) metricdata.Temporality { return metricdata.DeltaTemporality }
