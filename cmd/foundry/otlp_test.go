@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"encoding/hex"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -32,6 +33,21 @@ func startSink(t *testing.T) *otlpSink {
 	srv := httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(srv.Close)
 	s.url = srv.URL
+	return s
+}
+
+// startSinkAt starts a sink listening on addr, and skips the test when addr is taken.
+func startSinkAt(t *testing.T, addr string) *otlpSink {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Skipf("%s is taken: %v", addr, err)
+	}
+	s := &otlpSink{url: "http://" + addr}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
+	srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
 	return s
 }
 
@@ -114,6 +130,18 @@ func named(spans []sinkSpan, name string) []sinkSpan {
 
 func (w *world) exportTo(s *otlpSink) {
 	w.env = append(w.env, "OTEL_TRACES_EXPORTER=otlp", "OTEL_METRICS_EXPORTER=otlp", "OTEL_EXPORTER_OTLP_ENDPOINT="+s.url)
+}
+
+func TestTelemetryDefaultsToPlainHTTPOnLocalhost(t *testing.T) {
+	sink := startSinkAt(t, "127.0.0.1:4318")
+	w := newWorld(t, "feat")
+	w.env = append(w.env, "OTEL_TRACES_EXPORTER=otlp", "OTEL_METRICS_EXPORTER=otlp")
+	if out, errOut, code := w.foundry("friction", "none", "--reason", "smooth run"); code != 0 {
+		t.Fatalf("code %d\n%s%s", code, out, errOut)
+	}
+	if len(named(sink.spans(), "foundry.friction")) != 1 {
+		t.Fatalf("spans %v, want foundry.friction exported to http://127.0.0.1:4318", sink.spans())
+	}
 }
 
 func TestShipSpansParentUnderTraceparent(t *testing.T) {

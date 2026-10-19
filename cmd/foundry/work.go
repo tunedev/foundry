@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/tunedev/foundry/internal/adapters/outbound/claude"
 	"github.com/tunedev/foundry/internal/config"
@@ -110,8 +111,9 @@ func lockWork(path string) (unlock func(), held bool, err error) {
 	return func() { f.Close() }, false, nil
 }
 
-// loadSecrets reads the three secret files in a fixed order and stops at the first unreadable or empty one.
-// Errors name the file, never its content.
+// loadSecrets reads the three secret files in a fixed order and stops at the first one that is unreadable,
+// empty, or holds whitespace inside its value, as a token pasted across lines does. Errors name the file,
+// never its content.
 func loadSecrets(cfg config.Config) (secrets, error) {
 	var s secrets
 	for _, f := range []struct {
@@ -124,6 +126,9 @@ func loadSecrets(cfg config.Config) (secrets, error) {
 		}
 		if *f.dst = strings.TrimSpace(string(b)); *f.dst == "" {
 			return s, fmt.Errorf("secret file %s is empty", f.path)
+		}
+		if strings.ContainsFunc(*f.dst, unicode.IsSpace) {
+			return s, fmt.Errorf("secret file %s has whitespace inside its value; put it on one line", f.path)
 		}
 	}
 	return s, nil
