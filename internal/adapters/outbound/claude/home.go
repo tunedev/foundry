@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/tunedev/foundry/skills"
 )
@@ -31,8 +33,7 @@ func PrepareHome(dir string, h Home) error {
 	insteadOf = git@github.com:
 `, h.BotName, h.BotEmail, h.HooksPath)
 	settings, err := json.MarshalIndent(map[string]any{"permissions": map[string]any{
-		"allow": append([]string{"Read", "Glob", "Grep", "Edit(./**)", "Write(./**)", "Bash(go:*)", "Bash(git:*)",
-			"Bash(foundry:*)", "Bash(vouch:*)"}, bashRules(h.Verify)...),
+		"allow": slices.Concat([]string{"Read", "Glob", "Grep", "Edit(./**)", "Write(./**)"}, bashPrefixRules(), bashRules(h.Verify)),
 		"deny": append([]string{"Bash(gh:*)", "Bash(git push:*)", "Bash(git -c:*)", "Bash(vouch ack:*)", "Bash(vouch rules:*)",
 			"WebFetch", "WebSearch"}, readRules(h.Secrets)...),
 		"blockReadsOutsideWorkingDirectories": true,
@@ -60,6 +61,21 @@ func readRules(paths []string) []string {
 	out := make([]string, len(paths))
 	for i, p := range paths {
 		out[i] = "Read(/" + p + ")"
+	}
+	return out
+}
+
+// bashCommands are the programs the agent may run through Bash, with any arguments.
+var bashCommands = []string{"go", "git", "foundry", "vouch"}
+
+// toolRules tells the agent which tools its permissions allow, so a denied command is not read as Bash being off.
+var toolRules = "Bash runs only commands that start with " + strings.Join(bashCommands, ", ") +
+	"; any other command is denied. Read, search and list files with the Read, Grep and Glob tools, and change them with Edit and Write."
+
+func bashPrefixRules() []string {
+	out := make([]string, len(bashCommands))
+	for i, c := range bashCommands {
+		out[i] = "Bash(" + c + ":*)"
 	}
 	return out
 }
