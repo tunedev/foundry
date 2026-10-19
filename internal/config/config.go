@@ -141,7 +141,7 @@ func trimmed(items []string) []string {
 
 // reservedEnv names the variables foundry sets in the agent's environment; reservedPrefixes are whole families.
 var (
-	reservedEnv      = []string{"HOME", "PATH", "GH_TOKEN", "VOUCH_HOME", "FOUNDRY_HOME", "TRACEPARENT", "TRACESTATE"}
+	reservedEnv      = []string{"HOME", "PATH", "GH_TOKEN", "VOUCH_HOME", "VOUCH_CLAUDE_TOKEN_FILE", "FOUNDRY_HOME", "TRACEPARENT", "TRACESTATE"}
 	reservedPrefixes = []string{"CLAUDE_CODE_", "OTEL_"}
 )
 

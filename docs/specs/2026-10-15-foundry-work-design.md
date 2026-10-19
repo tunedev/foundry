@@ -66,8 +66,9 @@ in increment 3. Each run gets:
   `core.hooksPath` set to vouch's githooks, so vouch's pre-push gate and review posting fire.
 - `GH_TOKEN` (the bot's), `CLAUDE_CODE_OAUTH_TOKEN`, `VOUCH_HOME` (the shared `~/.vouch`, so the
   index and rules are not duplicated), `FOUNDRY_HOME` (the worker's `~/.foundry`, so the agent's
-  `foundry ship` writes the run record and friction answers the worker reads), `PATH`, and the
-  `OTEL_*` variables below. Nothing else.
+  `foundry ship` writes the run record and friction answers the worker reads),
+  `VOUCH_CLAUDE_TOKEN_FILE` (the Claude token file, so vouch's reviewer logs in from inside the agent's
+  Bash, which drops `CLAUDE_CODE_OAUTH_TOKEN`), `PATH`, and the `OTEL_*` variables below. Nothing else.
 - A Claude Code settings file with the permission allowlist: edits inside the worktree; Bash
   limited to `go`, `git`, `foundry`, `vouch` and the repo's `verify` commands; `gh`, `git push`
   and `git -c` denied as command prefixes. No `gh`: the agent

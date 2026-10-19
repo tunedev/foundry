@@ -144,7 +144,7 @@ func agentEnv(cfg config.Config, sec secrets, home, vouchHome string, getenv fun
 	}
 	env := []string{
 		"HOME=" + home, "PATH=" + getenv("PATH"), "GH_TOKEN=" + sec.githubToken, "CLAUDE_CODE_OAUTH_TOKEN=" + sec.claudeToken,
-		"VOUCH_HOME=" + vouchHome, "FOUNDRY_HOME=" + cfg.Home,
+		"VOUCH_HOME=" + vouchHome, "VOUCH_CLAUDE_TOKEN_FILE=" + cfg.ClaudeTokenFile, "FOUNDRY_HOME=" + cfg.Home,
 		"CLAUDE_CODE_ENABLE_TELEMETRY=1", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1",
 		"OTEL_TRACES_EXPORTER=" + or("OTEL_TRACES_EXPORTER", "otlp"), "OTEL_METRICS_EXPORTER=" + or("OTEL_METRICS_EXPORTER", "otlp"),
 		"OTEL_LOGS_EXPORTER=none", "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf",
