@@ -53,7 +53,10 @@ line names the friction branch, as today.
 
 The repo owner is the first segment of the repo id, as today, and must be a user account: an
 organisation never opens an issue or adds a label, so on an org-owned repo the work lane, needs and
-grants would never match. `foundry work` exits 2 at startup when the owner is an organisation.
+grants would never match. Each repo run reads the owner's account type
+(`gh api users/<owner> --jq .type`, classified and retried once like every forge call). An
+organisation makes `foundry work` exit 2; under `--all` that repo is skipped and logged, and the
+others run.
 
 ### Declaring an item
 
@@ -99,7 +102,7 @@ The phase is read from the forge each time the item is picked, never stored:
 | Door | Merged PR on `work/<n>-spec-*` | Phase | Agent delivers | Links |
 |---|---|---|---|---|
 | two-way | — | implement | one PR; the plan under the recap's `What and why` | `Closes #<n>` |
-| one-way | no | spec | `docs/specs/<date>-<item>-design.md` only, in the repo's spec voice | `Refs #<n>` |
+| one-way | no | spec | `docs/specs/<date>-<item>-design.md` only (`<item>` is `issue-<n>` without an `Item:` line), in the repo's spec voice | `Refs #<n>` |
 | one-way | yes | implement | the change the merged spec describes | `Closes #<n>` |
 
 Release learns a spec merged: when the claim's branch is a spec branch and its PR is `MERGED`, the
@@ -118,14 +121,14 @@ foundry work --all     # every checkout under ~/.foundry/checkouts, up to max_pa
 ```
 
 - **Repo lock.** Each repo run takes an exclusive, non-blocking `flock` on
-  `~/.foundry/locks/<owner>-<name>.lock`. Held means another run has the repo: skip it and log.
+  `~/.foundry/locks/<owner>/<name>.lock`. Held means another run has the repo: skip it and log.
   The global `work.lock` goes. The kernel still releases a dead holder's lock.
 - **Cap.** `--all` fans out over the checkouts with at most `max_parallel` repo runs at a time; each
   repo run works its issues one at a time, as today. Claims keep two runs off one issue; the repo
   lock keeps two runs off one checkout.
 - **Timer.** `OnCalendar=*:00/30`. The service runs `foundry work --all`; systemd starts no second
   instance while one is active, so a long run delays the next tick rather than overlapping it.
-- **Per-repo state.** The agent home becomes `~/.foundry/agent/<owner>-<name>`, so concurrent Claude
+- **Per-repo state.** The agent home becomes `~/.foundry/agent/<owner>/<name>`, so concurrent Claude
   Code sessions never share a `.claude.json`. Rounds, friction answers and run records are already
   keyed by repo and branch; `runs.jsonl` and the log are appended one line per write.
 - **Summary.** One Discord message per repo run, as today. `--all` exits 1 if any repo run stopped.
@@ -134,7 +137,7 @@ foundry work --all     # every checkout under ~/.foundry/checkouts, up to max_pa
 
 The repo owner adds a label to the item's issue, or to the PR on its current claim's branch:
 
-| Label | Effect for the next attempt |
+| Label | Effect on the item's branch, from the next attempt on |
 |---|---|
 | `grant:rounds+N` | that branch's review limit becomes `max_review_rounds + N` |
 | `grant:turns+N` | `claude -p --max-turns` becomes `max_turns + N` |
@@ -151,15 +154,16 @@ The repo owner adds a label to the item's issue, or to the PR on its current cla
   the worktree on that existing local branch, and the new claim comment names it. The runner keeps
   local branches when it removes a worktree, so a stuck branch survives to be resumed. A pick
   without a stuck branch starts a fresh branch as today, with the grant applied to it.
-- **Recorded.** Before the agent starts, work adds each honoured grant to the branch's rounds record:
-  `granted_rounds`, `granted_turns`, and the id of the `labeled` event it came from. A grant whose
-  event id is already on the record adds nothing, so a crash before the label is removed never
-  applies it twice. The record is keyed by branch, so the grant lives with the branch, not in the
-  agent's environment.
-- **Applied.** ship stops when `count >= max_review_rounds + granted_rounds`; work runs the agent
-  with `AgentJob.MaxTurns = max_turns + granted_turns`.
-- **Consumed.** Then work removes the label and comments
-  `foundry: grant rounds+N used by run <run> on <branch>`. The comments are the grant log.
+- **Consumed.** Before the agent starts, for each honoured grant work comments
+  `foundry: grant rounds+N used by run <run> on <branch> (event <id>)`, then adds it to the branch's
+  rounds record (`granted_rounds`, `granted_turns`), then removes the label. A grant whose event id
+  already appears in a bot comment on the issue is not honoured, on any branch, so a crash never
+  applies one twice; a crash after the comment loses that grant, and the owner adds the label again.
+  The comments are the grant log.
+- **Applied.** The record is keyed by branch, so a grant lasts for that branch, not just one
+  attempt, and never passes through the agent's environment. ship stops when
+  `count >= max_review_rounds + granted_rounds`, and its round write reads the record and keeps the
+  grant fields. work runs the agent with `AgentJob.MaxTurns = max_turns + granted_turns`.
 - **Interactive.** ship's `review did not converge` stop names both ways to allow more: the owner's
   grant label for a `foundry work` branch, and `FOUNDRY_MAX_REVIEW_ROUNDS` for any other.
   `skills/foundry-ship/SKILL.md` says the same.
@@ -209,9 +213,11 @@ End to end, as before: real git against a local origin, fake `gh`, `vouch` and `
 | Owner adds `grant:turns+50` on the PR | `--max-turns` raised by 50 for the next attempt |
 | Grant label added by someone else | not honoured, label removed, comment says why |
 | Grant used | a later stuck run is not re-queued |
-| Crash after the grant is recorded, before the label is removed | next run adds nothing; limit raised once |
+| Crash after the grant comment, before the label is removed, on a resumed and on a fresh branch | next run honours nothing; limit raised at most once |
+| ship records a round after a grant | `granted_rounds` kept |
+| One-way item without `Item:` | spec file named `issue-<n>` |
 | Grant label's event is past the first page of events | actor still found and checked |
-| Repo owned by an organisation | `foundry work` exits 2 |
+| Repo owned by an organisation | `foundry work` exits 2; `--all` skips it and runs the rest |
 
 Unit tests for the pure rules: parsing `Item:`, `Needs:`, `Door:`; need resolution; phase; grant
 labels and their sum; lane ordering.
@@ -255,9 +261,11 @@ labels and their sum; lane ordering.
     `flock`s; no cross-process slot locks.
 11. The agent home is per repo, so concurrent Claude Code sessions never share state.
 12. Grants re-queue stuck items and resume the stuck branch; the runner keeps local branches for it.
-13. Grants are stored on the branch's rounds record with their event ids, which makes consumption
-    idempotent; nothing passes through the environment.
+13. Grants are stored on the branch's rounds record and last for that branch; the bot's grant
+    comment, carrying the label event id, is the consumed marker, so a crash can lose a grant but
+    never doubles one.
 14. A grant label from anyone but the repo owner is removed with a comment.
 15. Default `max_review_rounds` rises to 7; with grants this closes friction #9.
 16. ship enforces the spec phase's `docs/specs/`-only rule by branch name, before push.
-17. The repo owner must be a user account; org-owned repos are refused at startup.
+17. The repo owner must be a user account; an org-owned repo is refused, and skipped under `--all`.
+18. A one-way item without `Item:` names its spec `issue-<n>` rather than being refused.
