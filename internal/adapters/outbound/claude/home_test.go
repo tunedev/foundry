@@ -10,7 +10,7 @@ import (
 
 func TestPrepareHomeMakesGitIgnoreTheRecapFile(t *testing.T) {
 	home, repo := t.TempDir(), t.TempDir()
-	if err := PrepareHome(home, Home{BotName: "bot", BotEmail: "bot@example.com", HooksPath: "/none"}); err != nil {
+	if err := PrepareHome(home, Home{BotName: "bot", BotEmail: "bot@example.com", HooksPath: "/none", Verify: []string{"make test"}}); err != nil {
 		t.Fatal(err)
 	}
 	git := func(args ...string) string {
@@ -32,7 +32,9 @@ func TestPrepareHomeMakesGitIgnoreTheRecapFile(t *testing.T) {
 		t.Fatalf("status %q, want only other.md untracked", got)
 	}
 	md, _ := os.ReadFile(filepath.Join(home, ".claude", "CLAUDE.md"))
-	if !strings.Contains(string(md), RecapFile) || !strings.Contains(string(md), "go, git, foundry, vouch") {
-		t.Fatalf("CLAUDE.md does not state the Bash commands and %s:\n%s", RecapFile, md)
+	for _, want := range []string{RecapFile, "go, git, foundry, vouch", "make test"} {
+		if !strings.Contains(string(md), want) {
+			t.Fatalf("CLAUDE.md lacks %q:\n%s", want, md)
+		}
 	}
 }

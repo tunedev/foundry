@@ -47,7 +47,7 @@ func PrepareHome(dir string, h Home) error {
 		filepath.Join(dir, ".gitconfig"):                                    []byte(git),
 		filepath.Join(dir, ".gitignore-foundry"):                            []byte("/" + RecapFile + "\n"),
 		filepath.Join(dir, ".claude", "settings.json"):                      settings,
-		filepath.Join(dir, ".claude", "CLAUDE.md"):                          []byte(toolRules + "\n"),
+		filepath.Join(dir, ".claude", "CLAUDE.md"):                          []byte(toolRules(h.Verify) + "\n"),
 		filepath.Join(dir, ".claude", "skills", "foundry-ship", "SKILL.md"): skills.FoundryShip,
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -77,11 +77,17 @@ const RecapFile = ".foundry-recap.md"
 var bashCommands = []string{"go", "git", "foundry", "vouch"}
 
 // toolRules tells the agent which tools its permissions allow, so a denied command is not read as Bash
-// being off, and where the recap goes.
-var toolRules = "Bash runs only commands that start with " + strings.Join(bashCommands, ", ") +
-	"; any other command is denied. Read, search and list files with the Read, Grep and Glob tools, and change them with Edit and Write. " +
-	"Write the recap for foundry ship to " + RecapFile + " at the worktree root and pass --recap " + RecapFile +
-	"; git ignores that file, so never commit it."
+// being off, and where the recap goes. verify are the repo's verify commands, allowed exactly as written.
+func toolRules(verify []string) string {
+	allowed := "commands that start with " + strings.Join(bashCommands, ", ")
+	if len(verify) > 0 {
+		allowed += ", and exactly " + strings.Join(verify, ", ")
+	}
+	return "Bash runs only " + allowed + "; any other command is denied. " +
+		"Read, search and list files with the Read, Grep and Glob tools, and change them with Edit and Write. " +
+		"Write the recap for foundry ship to " + RecapFile + " at the worktree root and pass --recap " + RecapFile +
+		"; git ignores that file, so never commit it."
+}
 
 func bashPrefixRules() []string {
 	out := make([]string, len(bashCommands))
