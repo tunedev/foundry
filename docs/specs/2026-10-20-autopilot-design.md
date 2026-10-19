@@ -156,10 +156,12 @@ The repo owner adds a label to the item's issue, or to the PR on its current cla
   without a stuck branch starts a fresh branch as today, with the grant applied to it.
 - **Consumed.** Before the agent starts, for each honoured grant work comments
   `foundry: grant rounds+N used by run <run> on <branch> (event <id>)`, then adds it to the branch's
-  rounds record (`granted_rounds`, `granted_turns`), then removes the label. A grant whose event id
-  already appears in a bot comment on the issue is not honoured, on any branch, so a crash never
-  applies one twice; a crash after the comment loses that grant, and the owner adds the label again.
-  The comments are the grant log.
+  rounds record (`granted_rounds`, `granted_turns`), then removes the label. The comment always goes
+  on the item's issue, whether the label sat on the issue or on the PR, and dedupe always reads the
+  issue's comments. A grant whose event id already appears there is not honoured, on any branch, and
+  its label is removed quietly, so a crash never applies one twice. A crash after the comment loses
+  that grant; once its label is gone, the owner adds it again, which is a new event. The comments are
+  the grant log.
 - **Applied.** The record is keyed by branch, so a grant lasts for that branch, not just one
   attempt, and never passes through the agent's environment. ship stops when
   `count >= max_review_rounds + granted_rounds`, and its round write reads the record and keeps the
@@ -213,7 +215,7 @@ End to end, as before: real git against a local origin, fake `gh`, `vouch` and `
 | Owner adds `grant:turns+50` on the PR | `--max-turns` raised by 50 for the next attempt |
 | Grant label added by someone else | not honoured, label removed, comment says why |
 | Grant used | a later stuck run is not re-queued |
-| Crash after the grant comment, before the label is removed, on a resumed and on a fresh branch | next run honours nothing; limit raised at most once |
+| Crash after the grant comment, before the label is removed, on a resumed and on a fresh branch, label on the issue or on the PR | next run honours nothing and removes the label; limit raised at most once |
 | ship records a round after a grant | `granted_rounds` kept |
 | One-way item without `Item:` | spec file named `issue-<n>` |
 | Grant label's event is past the first page of events | actor still found and checked |
