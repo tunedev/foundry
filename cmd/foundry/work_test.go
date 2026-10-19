@@ -421,7 +421,7 @@ func TestWorkFailsAtStartupOnASecretSplitAcrossLines(t *testing.T) {
 	w.write(filepath.Join(w.home, "secrets"), "claude-oauth-token", half+"\n"+half+"\n")
 	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour)) + `]}`)
 	out, errOut, code := w.work()
-	if code != 2 || !strings.Contains(errOut, "claude-oauth-token") || w.gh().Writes != 0 {
+	if code != 2 || !strings.Contains(errOut, "claude-oauth-token has whitespace inside its value") || w.gh().Writes != 0 {
 		t.Fatalf("code %d writes %d\n%s%s", code, w.gh().Writes, out, errOut)
 	}
 	if strings.Contains(out+errOut, half) {
