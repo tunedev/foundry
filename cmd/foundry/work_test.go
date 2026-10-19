@@ -133,9 +133,13 @@ func TestWorkShipsReadyIssueToHandOff(t *testing.T) {
 	}
 	want := []string{"CLAUDE_CODE_ENABLE_TELEMETRY", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA", "CLAUDE_CODE_OAUTH_TOKEN", "FAKE_LOGS",
 		"FAKE_STATE", "FOUNDRY_HOME", "GH_TOKEN", "HOME", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL",
-		"OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_TRACES_EXPORTER", "PATH", "VOUCH_HOME"}
+		"OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_TRACES_EXPORTER", "PATH", "VOUCH_CLAUDE_TOKEN_FILE", "VOUCH_HOME"}
 	if got := w.agentEnv(1); !slices.Equal(got, want) {
 		t.Fatalf("agent env %v", got)
+	}
+	env, _ := os.ReadFile(filepath.Join(w.root, "claude-1.env"))
+	if tf := "VOUCH_CLAUDE_TOKEN_FILE=" + filepath.Join(w.home, "secrets", "claude-oauth-token"); !slices.Contains(strings.Split(string(env), "\n"), tf) {
+		t.Fatalf("agent env lacks %s", tf)
 	}
 	if d := w.discordBodies(); len(d) != 1 || !strings.Contains(d[0], "pull/1") || !strings.Contains(d[0], `"allowed_mentions":{"parse":[]}`) {
 		t.Fatalf("discord %q", d)
