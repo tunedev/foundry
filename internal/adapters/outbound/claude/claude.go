@@ -29,12 +29,10 @@ import (
 var tracer = otel.Tracer(telemetry.Scope)
 
 // Runner runs Bin (claude) for one job in a worktree under WorktreeRoot, with exactly Env plus the trace
-// context. Home is the agent's HOME. The worktree and its local branch are removed afterwards, whatever
-// the outcome.
+// context. The worktree and its local branch are removed afterwards, whatever the outcome.
 type Runner struct {
 	Bin          string
 	WorktreeRoot string
-	Home         string
 	GitTimeout   time.Duration
 	Env          []string
 }
@@ -76,10 +74,14 @@ func (r Runner) removeWorktree(ctx context.Context, job ports.AgentJob, dir stri
 
 // claude runs the agent as a process group, so ending ctx kills every process it started, and sets the
 // process's exit code on ctx's span. A result on stdout counts even when claude exits non-zero, as it does
-// at the turn limit. It first removes Home's .claude.json, since claude -p ignores TRACEPARENT once that
-// file caches its state.
+// at the turn limit. It first removes .claude.json from Env's HOME, since claude -p ignores TRACEPARENT
+// once that file caches its state.
 func (r Runner) claude(ctx context.Context, dir string, job ports.AgentJob) (ports.AgentResult, error) {
-	if err := os.Remove(filepath.Join(r.Home, ".claude.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	home, ok := envValue(r.Env, "HOME")
+	if !ok {
+		return ports.AgentResult{}, errors.New("claude: Env has no HOME")
+	}
+	if err := os.Remove(filepath.Join(home, ".claude.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return ports.AgentResult{}, fmt.Errorf("claude: %w", err)
 	}
 	env := append(slices.Clone(r.Env), telemetry.Env(ctx)...)
@@ -94,6 +96,16 @@ func (r Runner) claude(ctx context.Context, dir string, job ports.AgentJob) (por
 		err = perr
 	}
 	return res, fmt.Errorf("claude: %w", err)
+}
+
+// envValue is the last value env sets for name, as a process would read it.
+func envValue(env []string, name string) (string, bool) {
+	for _, kv := range slices.Backward(env) {
+		if k, v, _ := strings.Cut(kv, "="); k == name {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // exitCode is the exit code of the process err came from: 0 for no error, -1 when it was killed or never started.
