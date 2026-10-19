@@ -433,6 +433,21 @@ func TestWorkFailsAtStartupOnASecretSplitAcrossLines(t *testing.T) {
 	}
 }
 
+func TestWorkStartsEachAgentWithoutClaudeCodeState(t *testing.T) {
+	w := newWorkWorld(t)
+	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(3*time.Hour)) + `,` + fmt.Sprintf(readyIssue, 2, 2, ago(time.Hour)) + `]}`)
+	os.MkdirAll(filepath.Join(w.home, "agent"), 0o700)
+	w.write(filepath.Join(w.home, "agent"), ".claude.json", "{}")
+	if _, _, code := w.work(); code != 0 {
+		t.Fatalf("code %d", code)
+	}
+	for _, n := range []string{"1", "2"} {
+		if b, _ := os.ReadFile(filepath.Join(w.root, "claude-"+n+".state")); string(b) != "absent" {
+			t.Errorf("issue %s: agent found .claude.json %q", n, b)
+		}
+	}
+}
+
 func TestWorkTraceCoversOneIssueThroughShip(t *testing.T) {
 	sink := startSink(t)
 	w := newWorkWorld(t)

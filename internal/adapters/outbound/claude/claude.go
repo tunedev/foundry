@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -72,8 +74,16 @@ func (r Runner) removeWorktree(ctx context.Context, job ports.AgentJob, dir stri
 
 // claude runs the agent as a process group, so ending ctx kills every process it started, and sets the
 // process's exit code on ctx's span. A result on stdout counts even when claude exits non-zero, as it does
-// at the turn limit.
+// at the turn limit. It first removes .claude.json from Env's HOME, since claude -p ignores TRACEPARENT
+// once that file caches its state.
 func (r Runner) claude(ctx context.Context, dir string, job ports.AgentJob) (ports.AgentResult, error) {
+	home, ok := envValue(r.Env, "HOME")
+	if !ok {
+		return ports.AgentResult{}, errors.New("claude: Env has no HOME")
+	}
+	if err := os.Remove(filepath.Join(home, ".claude.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return ports.AgentResult{}, fmt.Errorf("claude: %w", err)
+	}
 	env := append(slices.Clone(r.Env), telemetry.Env(ctx)...)
 	out, err := run.Group(ctx, dir, env, strings.NewReader(job.Prompt), r.Bin, "-p", "--output-format", "json",
 		"--max-turns", strconv.Itoa(job.MaxTurns), "--permission-mode", "dontAsk", "--setting-sources", "user", "--strict-mcp-config")
@@ -86,6 +96,16 @@ func (r Runner) claude(ctx context.Context, dir string, job ports.AgentJob) (por
 		err = perr
 	}
 	return res, fmt.Errorf("claude: %w", err)
+}
+
+// envValue is the last value env sets for name, as a process would read it.
+func envValue(env []string, name string) (string, bool) {
+	for _, kv := range slices.Backward(env) {
+		if k, v, _ := strings.Cut(kv, "="); k == name {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // exitCode is the exit code of the process err came from: 0 for no error, -1 when it was killed or never started.
