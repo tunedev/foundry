@@ -27,8 +27,9 @@ Success is the three checks in [Success](#success), in order.
 
 Three pull requests, one item each, in this order, so each adds one unknown:
 
-1. **`foundry/grants`**: the grant labels, resuming a stuck branch, the new round default.
-2. **`foundry/feature-lane`**: lanes, `Item:`, `Needs:` and `Door:`, the spec phase.
+1. **`foundry/grants`**: the claim comment's `branch:` line and release reading it, the grant labels,
+   resuming a stuck branch, the new round default.
+2. **`foundry/feature-lane`**: lanes, `Item:`, `Needs:` and `Door:`, the spec phase and its path rule.
 3. **`foundry/parallel`**: per-repo locks, `foundry work --all`, the 30-minute timer.
 
 README and `skills/foundry-ship/SKILL.md` change in the same pull request as the behaviour they
@@ -46,9 +47,13 @@ A lane is a row, not a branch in the code: adding a lane (stage 7's `foundry/sou
 Release, pick, claim, run and outcome are the existing steps, run per lane with that lane's labels.
 A repo's run picks friction first, then work, up to `max_issues_per_run` in all.
 
-The claim comment gains a second line naming the branch, `branch: <name>`. Release reads the branch
-from it, so a lane or phase never has to be re-derived; a claim without the line names the friction
-branch, as today.
+The claim comment gains a second line naming the branch, `branch: <name>` (delivered with grants).
+Release reads the branch from it, so a lane or phase never has to be re-derived; a claim without the
+line names the friction branch, as today.
+
+The repo owner is the first segment of the repo id, as today, and must be a user account: an
+organisation never opens an issue or adds a label, so on an org-owned repo the work lane, needs and
+grants would never match. `foundry work` exits 2 at startup when the owner is an organisation.
 
 ### Declaring an item
 
@@ -99,7 +104,9 @@ The phase is read from the forge each time the item is picked, never stored:
 
 Release learns a spec merged: when the claim's branch is a spec branch and its PR is `MERGED`, the
 claim is released with a comment linking the PR, and the issue keeps `work:ready`, so the next pick
-starts the implement phase. A spec PR closed unmerged goes to `work:needs-decision`, as a rejected
+starts the implement phase. ship enforces the spec phase before it pushes: on a branch named
+`<prefix>/<n>-spec-<run>`, a diff against base touching any path outside `docs/specs/` stops at
+preflight with the paths named. A spec PR closed unmerged goes to `work:needs-decision`, as a rejected
 friction PR does. The implement prompt names the merged spec PR and its files under `docs/specs/`,
 read from the forge, because the agent has no `gh`.
 
@@ -134,9 +141,9 @@ The repo owner adds a label to the item's issue, or to the PR on its current cla
 
 `N` is 1 to 99. Several grant labels add up.
 
-- **Who.** For each grant label, foundry reads the issue's events
-  (`gh api repos/<repo>/issues/<n>/events`; a PR is an issue there) and takes the newest
-  `labeled` event for that label. The grant is honoured only when its actor is the repo owner;
+- **Who.** For each grant label, foundry reads the issue's events, every page
+  (`gh api --paginate repos/<repo>/issues/<n>/events`; a PR is an issue there), and takes the newest
+  `labeled` event for that label across all pages. The grant is honoured only when its actor is the repo owner;
   otherwise the label is removed with a comment saying so.
 - **Re-queue.** At release, an item labelled `<lane>:stuck` with an honoured grant loses `stuck`
   and is picked again.
@@ -144,16 +151,18 @@ The repo owner adds a label to the item's issue, or to the PR on its current cla
   the worktree on that existing local branch, and the new claim comment names it. The runner keeps
   local branches when it removes a worktree, so a stuck branch survives to be resumed. A pick
   without a stuck branch starts a fresh branch as today, with the grant applied to it.
-- **Reaching ship.** Before the agent starts, work adds the round grant to the branch's rounds
-  record (`granted`, beside `count`), and ship stops when `count >= max_review_rounds + granted`.
-  The grant lives with the branch, not in the agent's environment. The turn grant goes into
-  `AgentJob.MaxTurns`.
-- **Consumed.** After the record is written and before the agent starts, work removes the label and
-  comments `foundry: grant rounds+N used by run <run> on <branch>`. The comments are the grant log.
-  A crash between record and removal grants nothing extra: the record is keyed by branch and a new
-  attempt on another branch starts from zero.
-- **Interactive.** ship's `review did not converge` stop names the grant label instead of
-  `FOUNDRY_MAX_REVIEW_ROUNDS`; the environment variable still works for a human.
+- **Recorded.** Before the agent starts, work adds each honoured grant to the branch's rounds record:
+  `granted_rounds`, `granted_turns`, and the id of the `labeled` event it came from. A grant whose
+  event id is already on the record adds nothing, so a crash before the label is removed never
+  applies it twice. The record is keyed by branch, so the grant lives with the branch, not in the
+  agent's environment.
+- **Applied.** ship stops when `count >= max_review_rounds + granted_rounds`; work runs the agent
+  with `AgentJob.MaxTurns = max_turns + granted_turns`.
+- **Consumed.** Then work removes the label and comments
+  `foundry: grant rounds+N used by run <run> on <branch>`. The comments are the grant log.
+- **Interactive.** ship's `review did not converge` stop names both ways to allow more: the owner's
+  grant label for a `foundry work` branch, and `FOUNDRY_MAX_REVIEW_ROUNDS` for any other.
+  `skills/foundry-ship/SKILL.md` says the same.
 
 With a default of 7 rounds and grants for the rest, this closes friction #9.
 
@@ -185,6 +194,7 @@ End to end, as before: real git against a local origin, fake `gh`, `vouch` and `
 | One-way item | spec PR on `work/<n>-spec-*` with `Refs #n`, nothing outside `docs/specs/` |
 | Spec PR merged | released, picked again, implement prompt names the spec, `Closes #n` |
 | Spec PR closed unmerged | `work:needs-decision`, PR linked |
+| Spec-phase branch changes a file outside `docs/specs/` | ship stops at preflight naming it; no push |
 | `work:ready` opened by the bot | never picked |
 | Need open, in another repo | skipped, no writes |
 | Need closed as completed | picked |
@@ -199,6 +209,9 @@ End to end, as before: real git against a local origin, fake `gh`, `vouch` and `
 | Owner adds `grant:turns+50` on the PR | `--max-turns` raised by 50 for the next attempt |
 | Grant label added by someone else | not honoured, label removed, comment says why |
 | Grant used | a later stuck run is not re-queued |
+| Crash after the grant is recorded, before the label is removed | next run adds nothing; limit raised once |
+| Grant label's event is past the first page of events | actor still found and checked |
+| Repo owned by an organisation | `foundry work` exits 2 |
 
 Unit tests for the pure rules: parsing `Item:`, `Needs:`, `Door:`; need resolution; phase; grant
 labels and their sum; lane ordering.
@@ -222,6 +235,7 @@ labels and their sum; lane ordering.
 | Cycle detection in `Needs:` | An item waits on a cycle |
 | A `grant` command | The human wants grants from somewhere labels do not reach |
 | Components outside the repo owner's account | A component repo lives elsewhere |
+| Org-owned repos, with a configured owner login | A repo moves to an organisation |
 
 ## Decisions for the reviewer
 
@@ -236,11 +250,14 @@ labels and their sum; lane ordering.
 6. The two-way plan goes under the recap's `What and why`, so ship's recap contract is unchanged.
 7. The feature lane gets its own `work:*` state labels; lanes are rows sharing one code path.
 8. Friction is picked before work within a repo; `max_issues_per_run` covers both.
-9. The claim comment's second line names the branch.
+9. The claim comment's second line names the branch; it ships with grants, which need it first.
 10. Parallelism is one `foundry work --all` process fanning out under `max_parallel`, with per-repo
     `flock`s; no cross-process slot locks.
 11. The agent home is per repo, so concurrent Claude Code sessions never share state.
 12. Grants re-queue stuck items and resume the stuck branch; the runner keeps local branches for it.
-13. The round grant is stored on the branch's rounds record, not passed through the environment.
+13. Grants are stored on the branch's rounds record with their event ids, which makes consumption
+    idempotent; nothing passes through the environment.
 14. A grant label from anyone but the repo owner is removed with a comment.
 15. Default `max_review_rounds` rises to 7; with grants this closes friction #9.
+16. ship enforces the spec phase's `docs/specs/`-only rule by branch name, before push.
+17. The repo owner must be a user account; org-owned repos are refused at startup.
