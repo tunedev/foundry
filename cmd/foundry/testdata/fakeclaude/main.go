@@ -1,6 +1,6 @@
 // Command fakeclaude stands in for claude in foundry's end-to-end tests. It reads the prompt on stdin, takes
 // the issue number from "Closes #<n>", records its environment and prompt in $FAKE_LOGS/claude-<n>.env and
-// .prompt, and acts out the scenario in $FAKE_LOGS/claude-<n>.scenario (default ship): ship, needs-decision,
+// .prompt, records in .state whether $HOME/.claude.json existed, then writes that file as claude does, and acts out the scenario in $FAKE_LOGS/claude-<n>.scenario (default ship): ship, needs-decision,
 // stuck, hang, crash or review-loop. It runs foundry with its own environment, so TRACEPARENT passes through.
 package main
 
@@ -28,6 +28,13 @@ func main() {
 	n := string(m[1])
 	write("claude-"+n+".env", strings.Join(os.Environ(), "\n"))
 	write("claude-"+n+".prompt", string(prompt))
+	state := filepath.Join(os.Getenv("HOME"), ".claude.json")
+	if _, err := os.Stat(state); err == nil {
+		write("claude-"+n+".state", "present")
+	} else {
+		write("claude-"+n+".state", "absent")
+	}
+	os.WriteFile(state, []byte("{}"), 0o600)
 	scenario, _ := os.ReadFile(filepath.Join(logs, "claude-"+n+".scenario"))
 	switch strings.TrimSpace(string(scenario)) {
 	case "", "ship":

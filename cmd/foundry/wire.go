@@ -67,11 +67,11 @@ func (w repoEnv) shipDeps() app.ShipDeps {
 	}
 }
 
-// workDeps runs the agent as claude with exactly env, and sends summaries to the Discord webhook.
-func (w repoEnv) workDeps(sec secrets, env []string) app.WorkDeps {
+// workDeps runs the agent as claude in home with exactly env, and sends summaries to the Discord webhook.
+func (w repoEnv) workDeps(sec secrets, home string, env []string) app.WorkDeps {
 	return app.WorkDeps{
 		Forge:    w.forge,
-		Agent:    claude.Runner{Bin: "claude", WorktreeRoot: filepath.Join(w.cfg.Home, "worktrees"), GitTimeout: w.cfg.CallTimeout.Duration, Env: env},
+		Agent:    claude.Runner{Bin: "claude", WorktreeRoot: filepath.Join(w.cfg.Home, "worktrees"), Home: home, GitTimeout: w.cfg.CallTimeout.Duration, Env: env},
 		Notifier: discord.Webhook{URL: sec.discordWebhook, Timeout: w.cfg.CallTimeout.Duration},
 		LastShip: func(repo, branch string) (work.ShipRecord, bool, error) {
 			r, ok, err := w.store.LastRun(repo, branch)

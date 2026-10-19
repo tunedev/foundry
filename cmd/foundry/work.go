@@ -65,7 +65,7 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 		return usageErr(err)
 	}
 	window, _ := cfg.Window()
-	s, err := app.Work(ctx, w.workDeps(sec, agentEnv(cfg, sec, agentHome, vouchHome, os.Getenv)), app.WorkInput{
+	s, err := app.Work(ctx, w.workDeps(sec, agentHome, agentEnv(cfg, sec, agentHome, vouchHome, os.Getenv)), app.WorkInput{
 		Dir: w.dir, Repo: w.id, Base: w.repo.Base, RunID: time.Now().UTC().Format("20060102-150405"), Bot: cfg.BotName,
 		Trusted: []string{cfg.BotName, owner(w.id)},
 		Verify:  w.repo.Verify, UserDataPaths: cfg.UserDataPaths, Window: window, ClaimLease: cfg.ClaimLease.Duration,
