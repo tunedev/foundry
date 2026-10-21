@@ -19,7 +19,7 @@ Success is the three checks in [Success](#success), in order.
 | Feature input | Issues labelled `work:ready`, opened by the repo owner, worked beside friction | A roadmap file foundry parses (a second source of truth beside the issues) |
 | Ordering between items | `Needs: <component>/<item>[, ...]` lines; an item waits until every needed item's issue is closed | A dependency graph in config |
 | One-way doors | A spec PR first; implementation after the human merges it. Two-way items ship as one PR with the plan in its body | Every item spec-first (ceremony on reversible work) |
-| Concurrency | Up to `max_parallel` (default 5) repos at once, one agent per repo; the timer fires every 30 minutes | One global lock, repos in turn every 2 hours |
+| Concurrency | Up to `max_parallel` (default 10) repos at once, one agent per repo; the timer fires every 30 minutes | One global lock, repos in turn every 2 hours |
 | Lifting a limit | The repo owner labels the issue or PR `grant:rounds+N` or `grant:turns+N`; honoured once, then removed | A `foundry grant` command (the human is on the phone, where GitHub labels already work) |
 | Default `max_review_rounds` | 7 | 3 (friction #9: valid findings arrive over 8 rounds) |
 
@@ -178,7 +178,7 @@ Additions, with the existing precedence and startup validation:
 
 | Key | Default | Notes |
 |---|---|---|
-| `max_parallel` | 5 | at least 1; read by `--all` |
+| `max_parallel` | 10 | at least 1; read by `--all` |
 | `max_review_rounds` | 7 | was 3 |
 
 Labels, lane rows and the `Item:`, `Needs:`, `Door:` keys are contracts, not config.
