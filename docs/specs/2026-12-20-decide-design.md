@@ -82,14 +82,13 @@ The recommended option and why. When already decided: which document settled it,
 a change would contradict a record, the agent either supersedes that record (`Supersedes:`, and the
 new record's decision is the one agents follow) or recommends `close`; citing the same record
 unchanged with `proceed` would loop, and ship refuses it: when the issue's needs-decision
-comment carries a `Record: NNNN` line, a `proceed` record must carry `Supersedes: NNNN`. Every comment foundry posts when it applies a needs-decision
-label ends with the marker `<!-- foundry:needs-decision -->`: the agent's needs-decision outcome and
-a rejected PR's `was closed without merging` comment both gain it. The needs-decision comment is the
-newest bot comment carrying the marker. One helper applies a needs-decision label and posts the marked
-comment together, and every path that sends an issue to needs-decision goes through it, so no later lane
-can leave the marker out; other comments, the owner's included, are never read for
-`Record:`. A needs-decision comment
-without that line constrains nothing.
+comment carries a `Record: NNNN` line, a `proceed` record must carry `Supersedes: NNNN`. Every path that moves an existing issue
+to a needs-decision label (for example the agent's needs-decision outcome, a rejected PR, an
+unresolvable need) goes through one helper that applies the label and posts a comment ending with the
+marker `<!-- foundry:needs-decision -->`, so no later lane can leave the marker out. An issue filed
+already labelled, as `foundry friction file --kind needs-decision` does, has no such comment. The
+needs-decision comment is the newest bot comment carrying the marker; other comments, the owner's
+included, are never read for `Record:`. No such comment, or one without that line, constrains nothing.
 
 The PR carries the recap headings plus `## Recommendation`, whose first line is the one-line
 recommendation the nudge shows. Its Links section says `Refs #<n>`.
