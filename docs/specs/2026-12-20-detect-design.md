@@ -33,7 +33,7 @@ Success is the three checks in [Success](#success), in order.
 Two pull requests, one unknown each:
 
 1. **Runner and HTTP checks.** `foundry detect`, the finding contract, dedupe and filing, the timer,
-   the summary, and `foundry probe site` with `links` and `redirects`, which need only `net/http`.
+   the summary (a `Detect` section on `ports.Summary`, rendered by the Discord adapter), and `foundry probe site` with `links` and `redirects`, which need only `net/http`.
    README documents `[[probe]]`, a `foundry.toml` for a Node/Next.js repo, and the vouch init steps.
 2. **Browser checks.** `console`, `a11y` and `perf` in `foundry probe site` through `chromedp`.
 
@@ -93,14 +93,23 @@ foundry detect          # the repo checked out in the current directory
 foundry detect --all    # every checkout under ~/.foundry/checkouts, one at a time
 ```
 
-Per repo: take the repo lock (the same `~/.foundry/locks/<owner>/<name>.lock` the autopilot spec
-defines; until it lands, a detect-only lock beside it), run each probe, then for each finding:
+Per repo: take the lock `foundry work` takes (today the global `work.lock`; the per-repo lock once
+the autopilot spec's parallel item lands), so probes never run while work changes the checkout. Make
+sure the `source:detect` label exists beside the friction labels. List every issue labelled
+`source:detect`, in all states and every page, through the forge's issue list, parse the marker
+from each body, and compare keys exactly; issue search is not used. Run each probe, then for each
+finding, against the newest issue with its key:
 
-| Open issue with the key | Closed issue with the key | Action |
-|---|---|---|
-| yes | — | seen: nothing written |
-| no | yes | filed, body links the closed issue as a regression |
-| no | no | filed |
+| Newest issue with the key | Action |
+|---|---|
+| none | filed |
+| open | seen: nothing written |
+| closed as not planned | suppressed: nothing written, counted |
+| closed as completed less than `regression_grace` ago | seen: nothing written (the fix may not be deployed yet) |
+| closed as completed longer ago | filed, body links the closed issue as a regression |
+
+A retry of a create repeats the listing first, as friction filing does, so a retried create never
+files a key twice. The owner silences a false positive by closing its issue as not planned.
 
 At most `max_findings_per_run` (default 5) issues are filed per repo run; the rest are counted in
 the summary and filed by later runs. Issues are opened as the bot, so `foundry work` trusts them.
@@ -129,7 +138,12 @@ from it, breadth first, up to `--max-pages`.
 | `perf` | LCP over 2.5s or CLS over 0.1 on load, the Web Vitals "good" bounds, median of three loads | `perf:<page path>:<metric>` |
 
 If the start URL itself fails, the probe prints one finding, `site:<url> unreachable`, and stops, so
-an outage files one issue, not one per link. External link targets are fetched with `HEAD`, falling
+an outage files one issue, not one per link.
+
+Keys are normalised so they are stable across deploys and within the contract: query strings are
+dropped, path segments holding a run of 8 or more hex characters become `*`, digits are removed
+from console messages, and any key part over 80 characters is replaced by the first 12 hex
+characters of its SHA-256. External link targets are fetched with `HEAD`, falling
 back to `GET`; every request has a timeout and the user agent `foundry-probe`.
 
 ## Configuration
@@ -139,6 +153,7 @@ back to `GET`; every request has a timeout and the user agent `foundry-probe`.
 | Key | Default | Notes |
 |---|---|---|
 | `max_findings_per_run` | 5 | at least 1 |
+| `regression_grace` | 24h | how long a completed issue's key stays quiet, to cover merge to deploy |
 | `probe_timeout` | 5m | default for a probe without `timeout` |
 
 ## A Node/Next.js repo
@@ -159,7 +174,7 @@ repo's own tools is a separate item, needed before `foundry work` runs on `tuned
 
 - `foundry.detect` span per repo run, a `foundry.probe` child per probe with `probe`, `findings`,
   `exit`.
-- `foundry_findings_total{repo,probe,result}`, result `filed`, `seen`, `capped` or `unsafe`.
+- `foundry_findings_total{repo,probe,result}`, result `filed`, `seen`, `suppressed`, `capped` or `unsafe`.
 
 ## Testing
 
@@ -167,9 +182,13 @@ End to end, as before: real git against a local origin, fake `gh`, and a local `
 
 | Test | Proves |
 |---|---|
-| Probe prints two findings | two issues, labels `friction`, `friction:ready`, `source:detect`, marker in body |
+| Probe prints two findings, on a repo without the `source:detect` label | label created; two issues, labels `friction`, `friction:ready`, `source:detect`, marker in body |
 | Same run again | nothing written; summary counts two seen |
-| Finding whose issue is closed | new issue linking the closed one |
+| Finding whose issue closed as completed over `regression_grace` ago | new issue linking the closed one |
+| Finding whose issue closed as completed within `regression_grace` | nothing written |
+| Finding whose issue closed as not planned | nothing written; counted suppressed |
+| Key's issue on the second page of the listing | seen, not refiled |
+| Create fails after GitHub made the issue, then retried | one issue |
 | Six findings, cap 5 | five filed, one capped |
 | Probe exits 1, or prints a bad line | nothing filed from it; others filed; exit 1 |
 | Finding with an email in its body | not filed; counted unsafe |
@@ -177,6 +196,7 @@ End to end, as before: real git against a local origin, fake `gh`, and a local `
 | Site with a 404 link and a 500 asset | two `links` findings with their pages |
 | `--redirect` answered by a 302, or ending elsewhere | one `redirects` finding each |
 | Start URL refuses connections | exactly one `unreachable` finding |
+| Asset `/_next/static/chunks/a3f9c0d1e2.js` 404s, then `b7e2...js` after a redeploy | one key across both; a 300-character URL yields a key within 200 |
 | Page logging an error, and a page with a missing `alt` (increment 2) | one `console`, one `a11y` finding |
 
 Unit tests for the pure rules: the finding contract, key and marker, the dedupe table, the cap.
@@ -204,8 +224,11 @@ Unit tests for the pure rules: the finding contract, key and marker, the dedupe 
 
 1. Probes are commands printing finding lines; the site checks are one built-in probe, not a kind each.
 2. Detected issues are friction issues with a `source:detect` label, so the existing work lane fixes them.
-3. Dedupe is by a key in a body marker, not by title similarity.
+3. Dedupe is by a key in a body marker, matched exactly over a full listing, not by title similarity
+   or issue search.
 4. A repeat sighting writes nothing; only the summary counts it.
 5. An unreachable start URL is one finding, never a cascade.
-6. The cap holds extra findings for later runs instead of dropping them.
-7. Browser checks use `chromedp` and the installed Chrome, keeping foundry in Go.
+6. Closing an issue as not planned silences its key; a completed issue's key stays quiet for
+   `regression_grace` before a sighting counts as a regression.
+7. The cap holds extra findings for later runs instead of dropping them.
+8. Browser checks use `chromedp` and the installed Chrome, keeping foundry in Go.
