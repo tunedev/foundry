@@ -200,6 +200,7 @@ func (l *lines) stop(err error) int {
 func workRepo(ctx context.Context, cfg config.Config, sec secrets, dir string, out *lines) int {
 	w, err := wireRepoAt(ctx, cfg, dir)
 	if out.all && errors.Is(err, config.ErrNotOptedIn) {
+		slog.InfoContext(ctx, "work skipped: checkout not opted in", "dir", dir)
 		out.say("skip: %s", err)
 		return exitOK
 	}
