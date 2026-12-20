@@ -249,3 +249,14 @@ func TestWorkAllRunsTheSameIssueNumberInTwoRepos(t *testing.T) {
 		t.Fatalf("code %d a %d b %d\n%s%s", code, len(w.ghOf("a").PRs), len(w.ghOf("b").PRs), out, errOut)
 	}
 }
+
+func TestWorkAllChecksTheBotLoginOnceAndExitsTwo(t *testing.T) {
+	w := newAllWorld(t, "a", "b")
+	for _, name := range []string{"a", "b"} {
+		w.setGHOf(name, `{"user":"Foundry-Bot2","issues":[`+fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour))+`]}`)
+	}
+	out, errOut, code := w.workAll()
+	if code != 2 || strings.Count(errOut, `"Foundry-Bot2"`) != 1 || w.ghOf("a").Writes+w.ghOf("b").Writes != 0 {
+		t.Fatalf("code %d\n%s%s", code, out, errOut)
+	}
+}

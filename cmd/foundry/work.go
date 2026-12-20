@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tunedev/foundry/internal/adapters/outbound/claude"
+	"github.com/tunedev/foundry/internal/adapters/outbound/github"
 	"github.com/tunedev/foundry/internal/config"
 	"github.com/tunedev/foundry/internal/core/app"
 	"github.com/tunedev/foundry/internal/telemetry"
@@ -52,13 +53,32 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 			fmt.Println("nothing to work: no checkouts under " + filepath.Join(cfg.Home, "checkouts"))
 			return exitOK
 		}
+		if code := botLogin(ctx, cfg, sec, dirs[0]); code != exitOK {
+			return code
+		}
 		return workAll(ctx, cfg, sec, dirs)
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return usageErr(err)
 	}
+	if code := botLogin(ctx, cfg, sec, cwd); code != exitOK {
+		return code
+	}
 	return workRepo(ctx, cfg, sec, cwd, &lines{})
+}
+
+// botLogin checks once, from dir, that the bot token acts as bot_name.
+func botLogin(ctx context.Context, cfg config.Config, sec secrets, dir string) int {
+	forge := github.GitHub{Timeout: cfg.CallTimeout.Duration, Token: sec.githubToken}
+	var login string
+	if err := app.RetryOnce(ctx, cfg.RetryPause.Duration, func() (err error) { login, err = forge.Login(ctx, dir); return err }); err != nil {
+		return stopWith(fmt.Errorf("work: reading the bot token's GitHub login: %w", err))
+	}
+	if err := checkBotLogin(login, cfg.BotName); err != nil {
+		return usageErr(err)
+	}
+	return exitOK
 }
 
 // checkouts are the directories directly under <home>/checkouts, sorted; a missing directory has none.
@@ -143,13 +163,6 @@ func workRepo(ctx context.Context, cfg config.Config, sec secrets, dir string, o
 	}
 	defer unlock()
 	w.forge.Token = sec.githubToken
-	var login string
-	if err := app.RetryOnce(ctx, cfg.RetryPause.Duration, func() (err error) { login, err = w.forge.Login(ctx, w.dir); return err }); err != nil {
-		return out.stop(fmt.Errorf("work: reading the bot token's GitHub login: %w", err))
-	}
-	if err := checkBotLogin(login, cfg.BotName); err != nil {
-		return out.fail(err)
-	}
 	vouchHome := os.Getenv("VOUCH_HOME")
 	if vouchHome == "" {
 		u, _ := os.UserHomeDir()
