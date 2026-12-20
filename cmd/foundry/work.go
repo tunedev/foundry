@@ -195,9 +195,14 @@ func (l *lines) stop(err error) int {
 	return exitStop
 }
 
-// workRepo works the repo checked out at dir under that repo's lock; a held lock skips it.
+// workRepo works the repo checked out at dir under that repo's lock; a held lock skips it, and so does a
+// checkout that is not opted in under --all.
 func workRepo(ctx context.Context, cfg config.Config, sec secrets, dir string, out *lines) int {
 	w, err := wireRepoAt(ctx, cfg, dir)
+	if out.all && errors.Is(err, config.ErrNotOptedIn) {
+		out.say("skip: %s", err)
+		return exitOK
+	}
 	if err != nil {
 		return out.fail(err)
 	}

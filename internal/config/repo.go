@@ -18,12 +18,15 @@ type Repo struct {
 	IgnoreChecks       []string `toml:"ignore_checks"`
 }
 
+// ErrNotOptedIn marks a directory without a foundry.toml.
+var ErrNotOptedIn = errors.New("add one to opt the repo in")
+
 // LoadRepo reads and validates foundry.toml in dir. A directory without one is not opted in.
 func LoadRepo(dir string) (Repo, error) {
 	r := Repo{Base: "main", MaxFrictionPerShip: 3}
 	md, err := toml.DecodeFile(filepath.Join(dir, "foundry.toml"), &r)
 	if errors.Is(err, os.ErrNotExist) {
-		return r, fmt.Errorf("%s has no foundry.toml; add one to opt the repo in", dir)
+		return r, fmt.Errorf("%s has no foundry.toml; %w", dir, ErrNotOptedIn)
 	}
 	if err != nil {
 		return r, fmt.Errorf("foundry.toml: %w", err)

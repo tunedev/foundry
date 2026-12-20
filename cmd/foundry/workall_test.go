@@ -334,3 +334,14 @@ func TestWorkAllStartsNoQueuedRepoAfterSIGTERM(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkAllSkipsACheckoutThatIsNotOptedIn(t *testing.T) {
+	w := newAllWorld(t, "a")
+	plain := filepath.Join(w.home, "checkouts", "plain")
+	w.git("", "init", "-q", "-b", "main", plain)
+	w.setGHOf("a", `{"issues":[`+fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour))+`]}`)
+	out, errOut, code := w.workAll()
+	if code != 0 || !strings.Contains(out, "plain skip: ") || errOut != "" || len(w.ghOf("a").PRs) != 1 {
+		t.Fatalf("code %d\n%s%s", code, out, errOut)
+	}
+}
