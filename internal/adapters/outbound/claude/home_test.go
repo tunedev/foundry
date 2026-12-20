@@ -1,16 +1,18 @@
 package claude
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestPrepareHomeMakesGitIgnoreTheRecapFile(t *testing.T) {
 	home, repo := t.TempDir(), t.TempDir()
-	if err := PrepareHome(home, Home{BotName: "bot", BotEmail: "bot@example.com", HooksPath: "/none", Verify: []string{"make test"}}); err != nil {
+	if err := PrepareHome(home, Home{BotName: "bot", BotEmail: "bot@example.com", HooksPath: "/none", Secrets: []string{"/secrets/gh"}}); err != nil {
 		t.Fatal(err)
 	}
 	git := func(args ...string) string {
@@ -32,9 +34,33 @@ func TestPrepareHomeMakesGitIgnoreTheRecapFile(t *testing.T) {
 		t.Fatalf("status %q, want only other.md untracked", got)
 	}
 	md, _ := os.ReadFile(filepath.Join(home, ".claude", "CLAUDE.md"))
-	for _, want := range []string{RecapFile, "go, git, foundry, vouch", "make test"} {
-		if !strings.Contains(string(md), want) {
-			t.Fatalf("CLAUDE.md lacks %q:\n%s", want, md)
+	if !strings.Contains(string(md), RecapFile) {
+		t.Fatalf("CLAUDE.md lacks %q:\n%s", RecapFile, md)
+	}
+}
+
+func TestPrepareHomeDeniesPushGhAndSecretReads(t *testing.T) {
+	home := t.TempDir()
+	if err := PrepareHome(home, Home{BotName: "bot", BotEmail: "bot@example.com", HooksPath: "/none", Secrets: []string{"/secrets/gh"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		AutoMode    struct{ ClassifyAllShell bool } `json:"autoMode"`
+		Permissions struct{ Deny []string }         `json:"permissions"`
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	if !s.AutoMode.ClassifyAllShell {
+		t.Fatal("autoMode.classifyAllShell is off: the fallback allow rules would skip the classifier")
+	}
+	for _, want := range []string{"Bash(gh:*)", "Bash(git push:*)", "Bash(vouch ack:*)", "Read(//secrets/gh)"} {
+		if !slices.Contains(s.Permissions.Deny, want) {
+			t.Fatalf("deny lacks %q: %v", want, s.Permissions.Deny)
 		}
 	}
 }
