@@ -86,7 +86,7 @@ func (r Runner) claude(ctx context.Context, dir string, job ports.AgentJob) (por
 	}
 	env := append(slices.Clone(r.Env), telemetry.Env(ctx)...)
 	out, err := run.Group(ctx, dir, env, strings.NewReader(job.Prompt), r.Bin, "-p", "--output-format", "json",
-		"--max-turns", strconv.Itoa(job.MaxTurns), "--permission-mode", "dontAsk", "--setting-sources", "user", "--strict-mcp-config")
+		"--max-turns", strconv.Itoa(job.MaxTurns), "--permission-mode", "auto", "--setting-sources", "user", "--strict-mcp-config")
 	trace.SpanFromContext(ctx).SetAttributes(attribute.Int("exit", exitCode(err)))
 	res, perr := parse(out)
 	if perr == nil {
