@@ -50,8 +50,8 @@ is picked when it carries a ready label and no decide state label.
 
 ### Briefing
 
-The agent gets the issue, the next free decision number, and, when an earlier decision PR for the
-issue was closed, the repo owner's comments on it. It must:
+The agent gets the issue, the next free decision number, and the repo owner's comments made since
+the last brief, on the issue and on any closed decision PR for it. It must:
 
 1. Read `docs/decisions/`, `docs/specs/` and `docs/plans/` for anything that already settles the
    question.
@@ -63,6 +63,8 @@ The record:
 # NNNN. <the question, as a decision>
 
 Issue: <owner>/<repo>#<n>
+Outcome: proceed | close
+Supersedes: NNNN            (only when this record replaces one)
 
 ## Context
 ## Options
@@ -74,15 +76,24 @@ The recommended option and why. When already decided: which document settled it,
 ## Revisit if
 ```
 
+`Outcome` says what merging does to the issue: `proceed` returns it to its lane's ready label,
+`close` closes it as not planned (the decision is no). When the issue went to needs-decision because
+a change would contradict a record, the agent either supersedes that record (`Supersedes:`, and the
+new record's decision is the one agents follow) or recommends `close`; citing the same record
+unchanged with `proceed` would loop, and ship refuses it: a record that cites, without superseding,
+the record named in the issue's latest needs-decision comment must say `close`.
+
 The PR carries the recap headings plus `## Recommendation`, whose first line is the one-line
 recommendation the nudge shows. Its Links section says `Refs #<n>`.
 
 ship enforces the lane on a branch named `decision/<n>-<run>`: a diff against base touching any path
-outside `docs/decisions/` stops at preflight with the paths named, and a body without
-`## Recommendation` stops at push-pr.
+outside `docs/decisions/`, more than one new file, or a number already used on base stops at
+preflight with the cause named; a record without a valid `Outcome:` line stops at preflight; a body
+without `## Recommendation` stops at push-pr. The rules live in `internal/core`; the skill names the
+new stops.
 
-The next free number is one more than the highest `NNNN` among `docs/decisions/` on base and the
-files under `docs/decisions/` on every open `decision/*` PR, starting at `0001`.
+The next free number is one more than the highest `NNNN` among `docs/decisions/` on base and on
+every remote `decision/*` branch, with or without a PR, starting at `0001`.
 
 ### Outcomes
 
@@ -90,12 +101,14 @@ files under `docs/decisions/` on every open `decision/*` PR, starting at `0001`.
 |---|---|---|
 | PR ready for human | `decision:proposed` | links the PR |
 | Agent stuck | `decision:stuck` | the reason, as today |
-| PR merged | loses its needs-decision label and `decision:*`, gains the lane's ready label (`friction:ready` or `work:ready`) | links the merged record |
+| PR merged, `Outcome: proceed` | loses its needs-decision label and `decision:*`, gains the lane's ready label (`friction:ready` or `work:ready`) | links the merged record |
+| PR merged, `Outcome: close` | closed as not planned | links the merged record |
 | PR closed with an owner comment after its last commit | loses `decision:proposed`; picked again | links the closed PR |
 | PR closed with no owner comment | `decision:stuck` | says to comment on the closed PR or the issue to brief again |
 
 Release reads the PR's state from the forge on each run, as the spec phase does; nothing is stored.
-A `decision:stuck` issue is picked again when the owner comments on it after the stuck comment.
+A `decision:stuck` issue loses the label and is picked again when the owner comments after the stuck
+comment, on the issue or on its closed decision PR; the brief carries that comment.
 
 ### Agents read decisions
 
@@ -143,7 +156,13 @@ End to end, as before: real git against a local origin, fake `gh`, `vouch` and `
 | Same for `work:needs-decision` | gains `work:ready` |
 | PR closed with an owner comment | picked again; prompt carries the comment; new PR |
 | PR closed with only a bot comment, or none | `decision:stuck` |
-| Owner comments on a `decision:stuck` issue | picked again |
+| Owner comments on a `decision:stuck` issue | picked again; prompt carries the comment |
+| Owner comments "option 2" on the closed PR of a `decision:stuck` issue | picked again; prompt carries the comment |
+| Merged record with `Outcome: close` | issue closed as not planned |
+| Issue's needs-decision comment names 0003; record cites 0003 with `proceed`, not superseding | ship stops at preflight |
+| Same, record supersedes 0003 with `proceed` | shipped; on merge the issue is ready |
+| Record without `Outcome:`, or two new files, or reusing `0002` from base | ship stops at preflight |
+| A remote `decision/*` branch without a PR holds `0004` | prompt names `0005` |
 | Decision branch touches a file outside `docs/decisions/` | ship stops at preflight naming it; no push |
 | Decision PR body without `## Recommendation` | ship stops at push-pr |
 | `0002` on base, `0003` on an open decision PR | prompt names `0004` |
@@ -168,7 +187,7 @@ Unit tests for the pure rules: lane order, next number, release table, digest or
 |---|---|
 | Web research for the briefing agent (WebFetch and WebSearch stay denied) | Briefs miss facts only the web has |
 | Revising an open decision PR from review comments | Slice S2 lands review threads |
-| Superseding an earlier record | Two records contradict each other |
+| A share of `max_issues_per_run` reserved for decide (it is picked last) | `foundry_decisions_waiting` shows decisions never briefed |
 | Escalating a decision ignored for N days | Decisions wait over a week in practice |
 
 ## Decisions for the reviewer
@@ -176,7 +195,8 @@ Unit tests for the pure rules: lane order, next number, release table, digest or
 1. The human decides by merging a record PR, or by closing it with a comment naming another choice.
 2. Already-decided questions still get a PR, citing their source.
 3. The decide lane is a row in `foundry work`, and this design lands the lane rows.
-4. Records carry no status line; merge is the status.
+4. Records carry no status line; merge is the status. `Outcome: proceed | close` says what merging
+   does to the issue, and `Supersedes:` replaces an earlier record, so a record never loops an issue.
 5. foundry, not the agent, picks the next decision number.
 6. Every lane's prompt tells the agent to read `docs/decisions/` and stay inside it.
 7. One daily digest for all repos; nothing waiting sends nothing.
