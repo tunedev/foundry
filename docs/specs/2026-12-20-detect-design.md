@@ -227,6 +227,7 @@ Unit tests for the pure rules: the finding contract, key and marker, the dedupe 
 | Item | Revisit when |
 |---|---|
 | Closing issues whose finding stopped appearing | Fixed findings stay open after their PR merges |
+| Ending the silence of a key whose issue was closed as duplicate once the issue it duplicated closes | A fault comes back after the human issue it was folded into was fixed |
 | An agent-driven exploratory probe | The deterministic checks run clean and real faults still reach users |
 | Errors from telemetry, docs and test gardening, unused-code sweeps (rest of `foundry/sources`) | After autopilot lands |
 | Probes in parallel across repos | Detect runs regularly overrun the 6-hour tick |
