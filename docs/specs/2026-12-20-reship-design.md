@@ -1,0 +1,50 @@
+# Re-ship a stuck run's pull request
+
+Decision on #33: option A, with a short agent run.
+
+## Why
+
+A run that stops after opening its pull request leaves the PR open and the issue `friction:stuck`. Once
+the owner fixes the cause (tunedev/me #4 and #5 failed only on a Vercel check, later added to
+`ignore_checks`) and removes `friction:stuck`, `work.Pick` skips the issue for good, because it has an open
+PR. Nothing ships the finished work again.
+
+## Behaviour
+
+- **Which PRs.** An open PR whose head is `friction/<n>-<run>` and whose author is the bot (`bot_name`),
+  for a `friction:ready` issue `#<n>` that pick would otherwise take: trusted author, not claimed, not stuck.
+  When several match, the highest PR number. A PR by anyone else that closes `#<n>` still blocks the issue,
+  as today.
+- **Claim.** foundry claims the issue with the PR's `<run>`, not the current run's ID, so the existing claim
+  release finds the PR on that branch and treats it as for any other run.
+- **Run.** The agent starts in a fresh worktree on the PR's branch, checked out from
+  `origin/friction/<n>-<run>`, not from `origin/<base>`. Its prompt names the PR and the last stuck comment's
+  reason, and tells it to run `foundry ship` until it prints `ready for human`, changing code only when ship
+  stops on something code can fix. The same rules apply as for a fresh issue: needs-decision and stuck
+  replies, and GitHub only through foundry.
+- **Outcome.** Classified and applied as for a fresh run: ready for human, needs decision or stuck. A stop
+  leaves the issue `friction:stuck`, so the timer does not retry it every 30 minutes. Removing
+  `friction:stuck` again retries it.
+- **Budget.** A re-ship counts toward `max_issues_per_run` and gets the same turn and time limits.
+
+## Approaches
+
+- **Short agent run (chosen).** The agent does the repo's setup (`npm ci`), and can fix a red CI or a branch
+  that has fallen behind. Costs a few turns, with no new config.
+- **foundry ships in-process.** No agent turns, but `foundry ship` reruns local checks and needs a new
+  `setup` key in `foundry.toml`. Any stop other than a pass is stuck again, with nobody to fix it.
+- **A stuck run closes its PR.** Simplest, but throws away finished work.
+
+## Changes
+
+- `ports.PR` gains `Author`; the GitHub adapter reads it.
+- `ports.AgentJob` gains `Start`, the ref the worktree branches from; empty means `origin/<base>`.
+- `work.Pick` returns each picked issue with the PR to re-ship, if any.
+- `work.ReshipPrompt` builds the re-ship prompt.
+
+## Not built
+
+| Left out | Revisit when |
+|---|---|
+| Re-shipping a PR whose issue is not `friction:ready` | A PR is stranded for another reason |
+| Re-shipping in-process without an agent | Agent turns on re-ships cost noticeably |
