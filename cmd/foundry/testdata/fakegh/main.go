@@ -1,5 +1,5 @@
 // Command fakegh stands in for gh in foundry's end-to-end tests. Its state is the JSON file named by
-// FAKE_STATE. fail_once fails a command before it writes; lose_once fails it after it writes, as when
+// FAKE_STATE, where {repo} stands for the checkout's origin name without .git. fail_once fails a command before it writes; lose_once fails it after it writes, as when
 // a response is lost. user names the account that posts comments (default foundry-bot). A pull request's
 // head is read from the checkout's origin, as GitHub would report it; cross marks a pull request from a fork.
 // pr list honours --head, --state open and --limit. Commands handled: api user (prints user), pr list, pr create,
@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -66,7 +67,7 @@ type state struct {
 }
 
 func main() {
-	path := os.Getenv("FAKE_STATE")
+	path := strings.ReplaceAll(os.Getenv("FAKE_STATE"), "{repo}", originName())
 	var s state
 	if b, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(b, &s)
@@ -245,4 +246,10 @@ func printJSON(v any) {
 func save(path string, s state) {
 	b, _ := json.Marshal(s)
 	os.WriteFile(path, b, 0o644)
+}
+
+// originName is the last path element of the checkout's origin URL, without .git.
+func originName() string {
+	out, _ := exec.Command("git", "remote", "get-url", "origin").Output()
+	return strings.TrimSuffix(filepath.Base(strings.TrimSpace(string(out))), ".git")
 }
