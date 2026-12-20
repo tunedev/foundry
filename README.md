@@ -47,7 +47,7 @@ each in a fresh worktree as the bot, under `~/.foundry/agent`. Each issue ends `
 The timer works every checkout in turn, every 2 hours. The agent runs in Claude Code's auto mode, so it
 can run the repo's own tools (`npm ci`, `go test`). Deny rules refuse commands starting with `gh`,
 `git push`, `vouch ack` or `vouch rules`, and Read of foundry's secret files; they match prefixes, so
-auto mode's classifier is what stops other forms. Its file tools cannot read outside its worktree; its
+auto mode's classifier, which reviews every command, is what stops other forms. Its file tools cannot read outside its worktree; its
 commands are not OS-confined until increment 3.
 
     make install-timer

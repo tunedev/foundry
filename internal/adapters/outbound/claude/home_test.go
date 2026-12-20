@@ -49,10 +49,14 @@ func TestPrepareHomeDeniesPushGhAndSecretReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	var s struct {
-		Permissions struct{ Deny []string } `json:"permissions"`
+		AutoMode    struct{ ClassifyAllShell bool } `json:"autoMode"`
+		Permissions struct{ Deny []string }         `json:"permissions"`
 	}
 	if err := json.Unmarshal(b, &s); err != nil {
 		t.Fatal(err)
+	}
+	if !s.AutoMode.ClassifyAllShell {
+		t.Fatal("autoMode.classifyAllShell is off: the fallback allow rules would skip the classifier")
 	}
 	for _, want := range []string{"Bash(gh:*)", "Bash(git push:*)", "Bash(vouch ack:*)", "Read(//secrets/gh)"} {
 		if !slices.Contains(s.Permissions.Deny, want) {

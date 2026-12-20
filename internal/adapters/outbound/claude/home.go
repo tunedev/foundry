@@ -14,7 +14,7 @@ import (
 // RecapFile, Claude Code's permission rules, a user CLAUDE.md saying where the recap goes, and the
 // foundry-ship skill. The agent runs in auto mode, where the allow rules are only a fallback for when
 // auto mode is unavailable; the deny rules match command prefixes, so auto mode's classifier is the
-// boundary for anything else. Secrets are the absolute paths of foundry's secret files.
+// boundary for anything else; classifyAllShell sends every command through it, fallback allows included. Secrets are the absolute paths of foundry's secret files.
 type Home struct {
 	BotName, BotEmail, HooksPath string
 	Verify, Secrets              []string
@@ -35,7 +35,7 @@ func PrepareHome(dir string, h Home) error {
 [url "https://github.com/"]
 	insteadOf = git@github.com:
 `, h.BotName, h.BotEmail, h.HooksPath, filepath.Join(dir, ".gitignore-foundry"))
-	settings, err := json.MarshalIndent(map[string]any{"permissions": map[string]any{
+	settings, err := json.MarshalIndent(map[string]any{"autoMode": map[string]any{"classifyAllShell": true}, "permissions": map[string]any{
 		"allow": slices.Concat([]string{"Read", "Glob", "Grep", "Edit(./**)", "Write(./**)"}, bashPrefixRules(), bashRules(h.Verify)),
 		"deny": append([]string{"Bash(gh:*)", "Bash(git push:*)", "Bash(git -c:*)", "Bash(vouch ack:*)", "Bash(vouch rules:*)",
 			"WebFetch", "WebSearch"}, readRules(h.Secrets)...),
