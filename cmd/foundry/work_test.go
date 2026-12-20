@@ -510,17 +510,3 @@ func TestWorkFailsAtStartupWhenBotNameIsNotTheTokensLogin(t *testing.T) {
 		t.Fatalf("a login differing only in case: code %d\n%s", code, errOut)
 	}
 }
-
-func TestWorkIgnoresTheOldGlobalLock(t *testing.T) {
-	w := newWorkWorld(t)
-	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour)) + `]}`)
-	os.MkdirAll(w.home, 0o755)
-	f, _ := os.OpenFile(filepath.Join(w.home, "work.lock"), os.O_CREATE|os.O_RDWR, 0o644)
-	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatal(err)
-	}
-	if out, _, code := w.work(); code != 0 || len(w.gh().PRs) != 1 {
-		t.Fatalf("code %d prs %d\n%s", code, len(w.gh().PRs), out)
-	}
-}

@@ -24,6 +24,7 @@ import (
 
 	"github.com/tunedev/foundry/internal/adapters/outbound/claude"
 	"github.com/tunedev/foundry/internal/adapters/outbound/github"
+	"github.com/tunedev/foundry/internal/adapters/outbound/gitx"
 	"github.com/tunedev/foundry/internal/config"
 	"github.com/tunedev/foundry/internal/core/app"
 	"github.com/tunedev/foundry/internal/telemetry"
@@ -53,7 +54,11 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 			fmt.Println("nothing to work: no checkouts under " + filepath.Join(cfg.Home, "checkouts"))
 			return exitOK
 		}
-		if code := botLogin(ctx, cfg, sec, dirs[0]); code != exitOK {
+		repo, ok := firstRepo(ctx, cfg, dirs)
+		if !ok {
+			return usageErr(fmt.Errorf("work: no checkout under %s is a git repo", filepath.Join(cfg.Home, "checkouts")))
+		}
+		if code := botLogin(ctx, cfg, sec, repo); code != exitOK {
 			return code
 		}
 		return workAll(ctx, cfg, sec, dirs)
@@ -66,6 +71,17 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 		return code
 	}
 	return workRepo(ctx, cfg, sec, cwd, &lines{})
+}
+
+// firstRepo is the first of dirs that is inside a git repo, so a broken checkout never decides the login read.
+func firstRepo(ctx context.Context, cfg config.Config, dirs []string) (string, bool) {
+	g := gitx.Git{Timeout: cfg.CallTimeout.Duration}
+	for _, d := range dirs {
+		if _, err := g.Toplevel(ctx, d); err == nil {
+			return d, true
+		}
+	}
+	return "", false
 }
 
 // botLogin checks once, from dir, that the bot token acts as bot_name.

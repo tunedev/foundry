@@ -260,3 +260,13 @@ func TestWorkAllChecksTheBotLoginOnceAndExitsTwo(t *testing.T) {
 		t.Fatalf("code %d\n%s%s", code, out, errOut)
 	}
 }
+
+func TestWorkAllReadsTheBotLoginFromARealCheckout(t *testing.T) {
+	w := newAllWorld(t, "a")
+	os.MkdirAll(filepath.Join(w.home, "checkouts", "0junk"), 0o755)
+	w.setGHOf("a", `{"user":"Foundry-Bot2","issues":[`+fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour))+`]}`)
+	out, errOut, code := w.workAll()
+	if code != 2 || !strings.Contains(errOut, `"Foundry-Bot2"`) || w.ghOf("a").Writes != 0 {
+		t.Fatalf("code %d\n%s%s", code, out, errOut)
+	}
+}
