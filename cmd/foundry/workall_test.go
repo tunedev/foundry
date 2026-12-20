@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -297,5 +298,39 @@ func TestWorkAllWorksASymlinkedCheckout(t *testing.T) {
 	out, errOut, code := w.workAll()
 	if code != 0 || len(w.ghOf("a").PRs) != 1 {
 		t.Fatalf("code %d\n%s%s", code, out, errOut)
+	}
+}
+
+func TestWorkAllStartsNoQueuedRepoAfterSIGTERM(t *testing.T) {
+	w := newAllWorld(t, "a", "b")
+	w.config("max_parallel = 1")
+	for i, name := range []string{"a", "b"} {
+		w.setGHOf(name, `{"issues":[`+fmt.Sprintf(readyIssue, i+1, i+1, ago(time.Hour))+`]}`)
+		w.scenario(i+1, "hang")
+	}
+	var out bytes.Buffer
+	c := exec.Command(bin, "work", "--all")
+	c.Dir, c.Env, c.Stdout, c.Stderr = w.root, w.env, &out, &out
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	queued := ""
+	for deadline := time.Now().Add(20 * time.Second); queued == "" && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(w.root, "claude-1.child")); err == nil {
+			queued = "b"
+		} else if _, err := os.Stat(filepath.Join(w.root, "claude-2.child")); err == nil {
+			queued = "a"
+		}
+	}
+	if queued == "" {
+		c.Process.Kill()
+		t.Fatal("no agent started")
+	}
+	c.Process.Signal(syscall.SIGTERM)
+	c.Wait()
+	for _, l := range strings.Split(out.String(), "\n") {
+		if strings.HasPrefix(l, queued+" ") || strings.HasPrefix(l, "acme/"+queued+" ") {
+			t.Fatalf("queued repo %s ran after SIGTERM:\n%s", queued, out.String())
+		}
 	}
 }

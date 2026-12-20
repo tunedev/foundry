@@ -129,16 +129,26 @@ func checkouts(home string) ([]string, error) {
 	return dirs, err
 }
 
-// workAll runs workRepo on every dir, at most cfg.MaxParallel at once, each under a foundry.work span. It
-// returns exitStop if any repo run did not end exitOK.
+// workAll runs workRepo on every dir, at most cfg.MaxParallel at once, each under a foundry.work span; a repo
+// still waiting for a slot when ctx ends never starts. It returns exitStop if any repo run did not end exitOK or
+// never started.
 func workAll(ctx context.Context, cfg config.Config, sec secrets, dirs []string) int {
 	slots := make(chan struct{}, cfg.MaxParallel)
 	var wg sync.WaitGroup
 	var stopped atomic.Bool
 	for _, dir := range dirs {
 		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-ctx.Done():
+				stopped.Store(true)
+				return
+			}
+			if ctx.Err() != nil {
+				stopped.Store(true)
+				return
+			}
 			ctx, span := otel.Tracer(telemetry.Scope).Start(ctx, "foundry.work", trace.WithAttributes(attribute.String("repo.dir", dir)))
 			defer span.End()
 			out := &lines{all: true, prefix: filepath.Base(dir) + " "}
