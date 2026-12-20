@@ -286,3 +286,16 @@ func TestWorkAllSkipsADirectoryThatOnlyResolvesToAParentRepo(t *testing.T) {
 		t.Fatalf("code %d home writes %d\n%s%s", code, w.ghOf("home").Writes, out, errOut)
 	}
 }
+
+func TestWorkAllWorksASymlinkedCheckout(t *testing.T) {
+	w := newAllWorld(t, "a")
+	real := filepath.Join(w.root, "elsewhere", "a")
+	os.MkdirAll(filepath.Dir(real), 0o755)
+	os.Rename(filepath.Join(w.home, "checkouts", "a"), real)
+	os.Symlink(real, filepath.Join(w.home, "checkouts", "a"))
+	w.setGHOf("a", `{"issues":[`+fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour))+`]}`)
+	out, errOut, code := w.workAll()
+	if code != 0 || len(w.ghOf("a").PRs) != 1 {
+		t.Fatalf("code %d\n%s%s", code, out, errOut)
+	}
+}

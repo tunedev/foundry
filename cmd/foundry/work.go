@@ -113,7 +113,8 @@ func botLogin(ctx context.Context, cfg config.Config, sec secrets, dir string) i
 	return exitOK
 }
 
-// checkouts are the directories directly under <home>/checkouts, sorted; a missing directory has none.
+// checkouts are the directories and symlinks directly under <home>/checkouts, sorted; a missing directory has
+// none.
 func checkouts(home string) ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(home, "checkouts"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -121,7 +122,7 @@ func checkouts(home string) ([]string, error) {
 	}
 	var dirs []string
 	for _, e := range entries {
-		if e.IsDir() {
+		if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
 			dirs = append(dirs, filepath.Join(home, "checkouts", e.Name()))
 		}
 	}
