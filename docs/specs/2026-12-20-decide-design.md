@@ -80,17 +80,19 @@ The recommended option and why. When already decided: which document settled it,
 `close` closes it as not planned (the decision is no). When the issue went to needs-decision because
 a change would contradict a record, the agent either supersedes that record (`Supersedes:`, and the
 new record's decision is the one agents follow) or recommends `close`; citing the same record
-unchanged with `proceed` would loop, and ship refuses it: a record that cites, without superseding,
-the record named in the issue's latest needs-decision comment must say `close`.
+unchanged with `proceed` would loop, and ship refuses it: when the issue's latest needs-decision
+comment carries a `Record: NNNN` line, a `proceed` record must carry `Supersedes: NNNN`. A comment
+without that line constrains nothing.
 
 The PR carries the recap headings plus `## Recommendation`, whose first line is the one-line
 recommendation the nudge shows. Its Links section says `Refs #<n>`.
 
 ship enforces the lane on a branch named `decision/<n>-<run>`: a diff against base touching any path
-outside `docs/decisions/`, more than one new file, or a number already used on base stops at
-preflight with the cause named; a record without a valid `Outcome:` line stops at preflight; a body
+outside `docs/decisions/`, more than one new file, or a number already used on base or on another
+remote `decision/*` branch stops at preflight with the cause named; a record without a valid `Outcome:` line stops at preflight; a body
 without `## Recommendation` stops at push-pr. The rules live in `internal/core`; the skill names the
-new stops.
+new stops. Preflight reads the issue's comments and the remote branches through the forge with the
+configured timeout and `run.Classify`; a failed read stops the run as transient, never passes the rule.
 
 The next free number is one more than the highest `NNNN` among `docs/decisions/` on base and on
 every remote `decision/*` branch, with or without a PR, starting at `0001`.
@@ -112,8 +114,11 @@ comment, on the issue or on its closed decision PR; the brief carries that comme
 
 ### Agents read decisions
 
-Every lane's prompt gains one line: read `docs/decisions/` before changing anything, and stay inside
-what it decides; a change that would contradict a record ends as needs-decision, naming the record.
+Every lane's prompt gains these lines: read `docs/decisions/` before changing anything, and stay
+inside what it decides; records `<list>` are superseded and no longer apply; a change that would
+contradict a record ends as needs-decision with a line `Record: NNNN`. foundry computes the superseded
+list from the `Supersedes:` lines on base, and copies the agent's `Record: NNNN` line into the
+needs-decision comment it posts.
 
 ## foundry nudge
 
@@ -159,7 +164,12 @@ End to end, as before: real git against a local origin, fake `gh`, `vouch` and `
 | Owner comments on a `decision:stuck` issue | picked again; prompt carries the comment |
 | Owner comments "option 2" on the closed PR of a `decision:stuck` issue | picked again; prompt carries the comment |
 | Merged record with `Outcome: close` | issue closed as not planned |
-| Issue's needs-decision comment names 0003; record cites 0003 with `proceed`, not superseding | ship stops at preflight |
+| Issue's needs-decision comment has `Record: 0003`; record says `proceed` without `Supersedes: 0003` | ship stops at preflight |
+| Needs-decision comment with no `Record:` line; record says `proceed` | shipped |
+| Work agent ends needs-decision with `Record: 0003` | foundry's comment carries `Record: 0003` |
+| After 0006 with `Supersedes: 0003` merges | every lane's prompt lists 0003 as superseded |
+| `0004` already on another remote `decision/*` branch | ship stops at preflight |
+| Forge read fails during the decision preflight | stop as transient; no push |
 | Same, record supersedes 0003 with `proceed` | shipped; on merge the issue is ready |
 | Record without `Outcome:`, or two new files, or reusing `0002` from base | ship stops at preflight |
 | A remote `decision/*` branch without a PR holds `0004` | prompt names `0005` |
