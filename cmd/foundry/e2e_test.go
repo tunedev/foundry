@@ -533,3 +533,15 @@ func TestShipNotesAMisspeltIgnoreNameWhenCIFails(t *testing.T) {
 		t.Fatalf("code %d\n%s", code, out)
 	}
 }
+
+func TestShipNotesAMisspeltIgnoreNameAtTheCITimeout(t *testing.T) {
+	w := newWorld(t, "feat")
+	w.env = append(w.env, "FOUNDRY_CI_TIMEOUT=50ms")
+	w.write(w.checkout, "foundry.toml", "checks = [\"true\"]\nignore_checks = [\"vercel\"]\n")
+	w.git(w.checkout, "commit", "-qam", "ignore a misspelt check")
+	w.setGH(`{"checks":[[{"name":"build","bucket":"pass"},{"name":"Vercel","bucket":"pending"}]]}`)
+	out, _, code := w.foundry("ship", "--recap", w.recap())
+	if code != 1 || !strings.Contains(out, "still pending") || !strings.Contains(out, `note: ignore_checks name "vercel" matched no check`) {
+		t.Fatalf("code %d\n%s", code, out)
+	}
+}

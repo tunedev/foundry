@@ -253,10 +253,11 @@ func sameBody(a, b string) bool {
 // waitCI polls the pull request until the forge reports head as its head and every check on it that
 // in.IgnoreChecks does not name is green, a check fails, or in.CITimeout passes. A list whose every check
 // is ignored counts as pending, since other checks may not have registered yet. It returns notes on what
-// the ignored names hid, on a green or a red verdict.
+// the ignored names hid on the last poll, whatever the outcome.
 func waitCI(ctx context.Context, d ShipDeps, in ShipInput, branch, head string, pr ports.PR) ([]string, error) {
 	deadline := time.Now().Add(in.CITimeout)
 	allIgnored := false
+	var notes []string
 	for {
 		if pr.HeadSHA == head {
 			var checks []ports.Check
@@ -265,7 +266,7 @@ func waitCI(ctx context.Context, d ShipDeps, in ShipInput, branch, head string, 
 			}
 			judged := ship.Without(checks, in.IgnoreChecks)
 			allIgnored = len(checks) > 0 && len(judged) == 0
-			notes := ship.Ignored(checks, in.IgnoreChecks)
+			notes = ship.Ignored(checks, in.IgnoreChecks)
 			switch state, red := ship.Verdict(judged); state {
 			case ship.CIGreen:
 				return notes, nil
@@ -274,11 +275,11 @@ func waitCI(ctx context.Context, d ShipDeps, in ShipInput, branch, head string, 
 			}
 		}
 		if time.Now().After(deadline) && allIgnored {
-			return nil, needs("ci", "every check on %s is in ignore_checks, so nothing was left to judge before %s; "+
+			return notes, needs("ci", "every check on %s is in ignore_checks, so nothing was left to judge before %s; "+
 				"if no other check ever runs on this repo, remove one from ignore_checks in foundry.toml", short(head), in.CITimeout)
 		}
 		if time.Now().After(deadline) {
-			return nil, needs("ci", "checks on %s still pending after %s; rerun foundry ship", short(head), in.CITimeout)
+			return notes, needs("ci", "checks on %s still pending after %s; rerun foundry ship", short(head), in.CITimeout)
 		}
 		select {
 		case <-ctx.Done():
