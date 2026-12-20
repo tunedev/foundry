@@ -500,13 +500,25 @@ func TestShipNotesAnIgnoredNameThatMatchesNoCheck(t *testing.T) {
 	}
 }
 
-func TestShipStopsAtOnceWhenEveryCheckIsIgnored(t *testing.T) {
+func TestShipExplainsATimeoutWhenEveryCheckIsIgnored(t *testing.T) {
 	w := newWorld(t, "feat")
+	w.env = append(w.env, "FOUNDRY_CI_TIMEOUT=50ms")
 	w.write(w.checkout, "foundry.toml", "checks = [\"true\"]\nignore_checks = [\"Vercel\"]\n")
 	w.git(w.checkout, "commit", "-qam", "ignore the only check")
 	w.setGH(`{"checks":[[{"name":"Vercel","bucket":"fail"}]]}`)
 	out, _, code := w.foundry("ship", "--recap", w.recap())
-	if code != 1 || !strings.Contains(out, "stop at ci: every check on") || w.gh().ChecksCalls != 1 {
+	if code != 1 || !strings.Contains(out, "stop at ci") || !strings.Contains(out, "every check on") {
+		t.Fatalf("code %d\n%s", code, out)
+	}
+}
+
+func TestShipWaitsForACheckThatRegistersAfterTheIgnoredOne(t *testing.T) {
+	w := newWorld(t, "feat")
+	w.write(w.checkout, "foundry.toml", "checks = [\"true\"]\nignore_checks = [\"Vercel\"]\n")
+	w.git(w.checkout, "commit", "-qam", "ignore Vercel")
+	w.setGH(`{"checks":[[{"name":"Vercel","bucket":"fail"}],[{"name":"Vercel","bucket":"fail"},{"name":"build","bucket":"pass"}]]}`)
+	out, _, code := w.foundry("ship", "--recap", w.recap())
+	if code != 1 || !strings.Contains(out, "ok ci") || w.gh().ChecksCalls != 2 {
 		t.Fatalf("code %d checks calls %d\n%s", code, w.gh().ChecksCalls, out)
 	}
 }
