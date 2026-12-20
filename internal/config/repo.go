@@ -15,6 +15,7 @@ type Repo struct {
 	Checks             []string `toml:"checks"`
 	Verify             []string `toml:"verify"`
 	MaxFrictionPerShip int      `toml:"max_friction_per_ship"`
+	IgnoreChecks       []string `toml:"ignore_checks"`
 }
 
 // LoadRepo reads and validates foundry.toml in dir. A directory without one is not opted in.
