@@ -1,8 +1,8 @@
 # Agent in auto mode
 
-**Pattern.** The agent's permissions moved from an allowlist of commands (`go`, `git`, `foundry`,
-`vouch` plus the repo's exact `verify` lines) to Claude Code's auto mode. The deny rules stay: no
-`gh`, no `git push`, no `vouch ack` or `vouch rules`, no reads of foundry's secret files.
+**Pattern.** The agent runs in Claude Code's auto mode instead of `dontAsk` with an allowlist. The
+old allow rules stay only as a fallback for a session where auto mode is unavailable, and the agent is
+no longer told a list. The deny rules stay; they match prefixes, so the classifier is the real boundary.
 
 **Surprise.** The allowlist was Go-shaped without saying so. On `tunedev/me`, the first non-Go repo,
 the agent wrote a correct fix but could not run `npm ci`, so `npm run build` failed with

@@ -39,7 +39,7 @@ func TestPrepareHomeMakesGitIgnoreTheRecapFile(t *testing.T) {
 	}
 }
 
-func TestPrepareHomeLeavesBashToAutoModeAndKeepsDenyRules(t *testing.T) {
+func TestPrepareHomeDeniesPushGhAndSecretReads(t *testing.T) {
 	home := t.TempDir()
 	if err := PrepareHome(home, Home{BotName: "bot", BotEmail: "bot@example.com", HooksPath: "/none", Secrets: []string{"/secrets/gh"}}); err != nil {
 		t.Fatal(err)
@@ -49,15 +49,10 @@ func TestPrepareHomeLeavesBashToAutoModeAndKeepsDenyRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	var s struct {
-		Permissions struct{ Allow, Deny []string } `json:"permissions"`
+		Permissions struct{ Deny []string } `json:"permissions"`
 	}
 	if err := json.Unmarshal(b, &s); err != nil {
 		t.Fatal(err)
-	}
-	for _, r := range s.Permissions.Allow {
-		if strings.HasPrefix(r, "Bash") {
-			t.Fatalf("allow rule %q: Bash is left to auto mode", r)
-		}
 	}
 	for _, want := range []string{"Bash(gh:*)", "Bash(git push:*)", "Bash(vouch ack:*)", "Read(//secrets/gh)"} {
 		if !slices.Contains(s.Permissions.Deny, want) {
