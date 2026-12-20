@@ -46,7 +46,8 @@ The autopilot design's `work` lane becomes a third row when the feature lane lan
 | decide | `friction:needs-decision`, `work:needs-decision` | `decision:in-progress`, `decision:proposed`, `decision:stuck` | bot, repo owner | `decision/<n>-<run>` | oldest |
 
 A repo's run picks friction first, then work, then decide, up to `max_issues_per_run` in all. An issue
-is picked when it carries a ready label and no decide state label.
+is picked when it carries exactly one ready label and no decide state label; that label names the
+lane it returns to. An issue carrying both goes to `decision:stuck` with a comment saying so.
 
 ### Briefing
 
@@ -80,8 +81,10 @@ The recommended option and why. When already decided: which document settled it,
 `close` closes it as not planned (the decision is no). When the issue went to needs-decision because
 a change would contradict a record, the agent either supersedes that record (`Supersedes:`, and the
 new record's decision is the one agents follow) or recommends `close`; citing the same record
-unchanged with `proceed` would loop, and ship refuses it: when the issue's latest needs-decision
-comment carries a `Record: NNNN` line, a `proceed` record must carry `Supersedes: NNNN`. A comment
+unchanged with `proceed` would loop, and ship refuses it: when the issue's needs-decision
+comment carries a `Record: NNNN` line, a `proceed` record must carry `Supersedes: NNNN`. The needs-decision comment is the newest comment by the bot
+that starts `foundry: this needs a decision.`, the text `foundry work` already posts with that label;
+other comments, the owner's included, are never read for `Record:`. A needs-decision comment
 without that line constrains nothing.
 
 The PR carries the recap headings plus `## Recommendation`, whose first line is the one-line
@@ -166,6 +169,8 @@ End to end, as before: real git against a local origin, fake `gh`, `vouch` and `
 | Merged record with `Outcome: close` | issue closed as not planned |
 | Issue's needs-decision comment has `Record: 0003`; record says `proceed` without `Supersedes: 0003` | ship stops at preflight |
 | Needs-decision comment with no `Record:` line; record says `proceed` | shipped |
+| Owner comment containing `Record: 0003` after foundry's needs-decision comment without one | guard unchanged; shipped |
+| Issue with both `friction:needs-decision` and `work:needs-decision` | `decision:stuck`, comment says why |
 | Work agent ends needs-decision with `Record: 0003` | foundry's comment carries `Record: 0003` |
 | After 0006 with `Supersedes: 0003` merges | every lane's prompt lists 0003 as superseded |
 | `0004` already on another remote `decision/*` branch | ship stops at preflight |
