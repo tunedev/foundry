@@ -1,9 +1,8 @@
 [Unit]
-Description=Start foundry work every 2 hours
+Description=Start foundry work every 30 minutes
 
 [Timer]
-OnCalendar=*-*-* 00/2:00:00
-RandomizedDelaySec=5m
+OnCalendar=*:00/30
 
 [Install]
 WantedBy=timers.target
