@@ -238,3 +238,14 @@ func TestWorkAllStopsEveryRepoOnSIGTERM(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkAllRunsTheSameIssueNumberInTwoRepos(t *testing.T) {
+	w := newAllWorld(t, "a", "b")
+	for _, name := range []string{"a", "b"} {
+		w.setGHOf(name, `{"issues":[`+fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour))+`]}`)
+	}
+	out, errOut, code := w.workAll()
+	if code != 0 || len(w.ghOf("a").PRs) != 1 || len(w.ghOf("b").PRs) != 1 {
+		t.Fatalf("code %d a %d b %d\n%s%s", code, len(w.ghOf("a").PRs), len(w.ghOf("b").PRs), out, errOut)
+	}
+}

@@ -77,7 +77,7 @@ func (w repoEnv) shipDeps() app.ShipDeps {
 func (w repoEnv) workDeps(sec secrets, env []string) app.WorkDeps {
 	return app.WorkDeps{
 		Forge:    w.forge,
-		Agent:    claude.Runner{Bin: "claude", WorktreeRoot: filepath.Join(w.cfg.Home, "worktrees"), GitTimeout: w.cfg.CallTimeout.Duration, Env: env},
+		Agent:    claude.Runner{Bin: "claude", WorktreeRoot: filepath.Join(w.cfg.Home, "worktrees", filepath.FromSlash(w.id)), GitTimeout: w.cfg.CallTimeout.Duration, Env: env},
 		Notifier: discord.Webhook{URL: sec.discordWebhook, Timeout: w.cfg.CallTimeout.Duration},
 		LastShip: func(repo, branch string) (work.ShipRecord, bool, error) {
 			r, ok, err := w.store.LastRun(repo, branch)

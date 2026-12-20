@@ -151,7 +151,7 @@ func TestWorkShipsReadyIssueToHandOff(t *testing.T) {
 			t.Fatalf("agent settings lack %s:\n%s", rule, b)
 		}
 	}
-	if entries, _ := os.ReadDir(filepath.Join(w.home, "worktrees")); len(entries) != 0 {
+	if entries, _ := os.ReadDir(filepath.Join(w.home, "worktrees", "acme", "widget")); len(entries) != 0 {
 		t.Fatalf("worktrees left: %v", entries)
 	}
 }
@@ -191,7 +191,7 @@ func TestWorkKillsHungAgent(t *testing.T) {
 	if pid == 0 || running(pid, 3*time.Second) {
 		t.Fatalf("child %d still running", pid)
 	}
-	if entries, _ := os.ReadDir(filepath.Join(w.home, "worktrees")); len(entries) != 0 {
+	if entries, _ := os.ReadDir(filepath.Join(w.home, "worktrees", "acme", "widget")); len(entries) != 0 {
 		t.Fatalf("worktrees left: %v", entries)
 	}
 }

@@ -43,7 +43,7 @@ person, 1 is a stop to act on (the last line says what), 2 is a usage or config 
 
 `foundry work` runs in a dedicated clone under `~/.foundry/checkouts/`. It releases expired claims, picks up
 to `max_issues_per_run` `friction:ready` issues opened by the bot or the repo owner, and runs `claude -p` on
-each in a fresh worktree as the bot, under `~/.foundry/agent/<owner>/<name>`. Each issue ends `ready-for-human`,
+each in a fresh worktree under `~/.foundry/worktrees/<owner>/<name>` as the bot, under `~/.foundry/agent/<owner>/<name>`. Each issue ends `ready-for-human`,
 `needs-decision` or `stuck`, and the run summary goes to Discord. A run holds that repo's lock,
 `~/.foundry/locks/<owner>/<name>.lock`; another run reaching a held repo skips it. `foundry work --all` works
 every checkout at once, up to `max_parallel`, and exits 1 if any repo run stopped. The timer runs it every
