@@ -253,10 +253,12 @@ func sameBody(a, b string) bool {
 // waitCI polls the pull request until the forge reports head as its head and every check on it is green,
 // a check fails, or in.CITimeout passes.
 // waitCI polls the pull request until the forge reports head as its head and every check on it that
-// in.IgnoreChecks does not name is green, a check fails, or in.CITimeout passes. It returns notes on what
+// in.IgnoreChecks does not name is green, a check fails, or in.CITimeout passes. A list whose every check
+// is ignored counts as pending, since other checks may not have registered yet. It returns notes on what
 // the ignored names hid.
 func waitCI(ctx context.Context, d ShipDeps, in ShipInput, branch, head string, pr ports.PR) ([]string, error) {
 	deadline := time.Now().Add(in.CITimeout)
+	allIgnored := false
 	for {
 		if pr.HeadSHA == head {
 			var checks []ports.Check
@@ -264,15 +266,17 @@ func waitCI(ctx context.Context, d ShipDeps, in ShipInput, branch, head string, 
 				return nil, err
 			}
 			judged := ship.Without(checks, in.IgnoreChecks)
-			if len(checks) > 0 && len(judged) == 0 {
-				return nil, needs("ci", "every check on %s is in ignore_checks, so nothing is left to judge; remove one from ignore_checks in foundry.toml", short(head))
-			}
+			allIgnored = len(checks) > 0 && len(judged) == 0
 			switch state, red := ship.Verdict(judged); state {
 			case ship.CIGreen:
 				return ship.Ignored(checks, in.IgnoreChecks), nil
 			case ship.CIRed:
 				return nil, needs("ci", "failing checks on %s; fix them, commit, rerun:\n%s", short(head), describe(red))
 			}
+		}
+		if time.Now().After(deadline) && allIgnored {
+			return nil, needs("ci", "every check on %s is in ignore_checks, so nothing was left to judge before %s; "+
+				"if no other check ever runs on this repo, remove one from ignore_checks in foundry.toml", short(head), in.CITimeout)
 		}
 		if time.Now().After(deadline) {
 			return nil, needs("ci", "checks on %s still pending after %s; rerun foundry ship", short(head), in.CITimeout)
