@@ -470,3 +470,21 @@ func TestShipStopsWhenReviewDoesNotConverge(t *testing.T) {
 		t.Fatalf("run record %+v", last)
 	}
 }
+
+func TestShipSkipsChecksTheRepoIgnores(t *testing.T) {
+	w := newWorld(t, "feat")
+	w.write(w.checkout, "foundry.toml", "checks = [\"true\"]\nignore_checks = [\"Vercel\"]\n")
+	w.git(w.checkout, "commit", "-qam", "ignore Vercel")
+	w.setGH(`{"checks":[[{"name":"build","bucket":"pass"},{"name":"Vercel","bucket":"fail","link":"https://vercel/invite"}]]}`)
+	out, _, code := w.foundry("ship", "--recap", w.recap())
+	if code != 1 || !strings.Contains(out, "ok ci") || !strings.Contains(out, "stop at friction") {
+		t.Fatalf("code %d\n%s", code, out)
+	}
+
+	w.setGH(`{"checks":[[{"name":"build","bucket":"fail","link":"https://ci/run/9"},{"name":"Vercel","bucket":"pass"}]]}`)
+	w.commit("second change")
+	out, _, code = w.foundry("ship", "--recap", w.recap())
+	if code != 1 || !strings.Contains(out, "stop at ci") || !strings.Contains(out, "https://ci/run/9") {
+		t.Fatalf("code %d\n%s", code, out)
+	}
+}

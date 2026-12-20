@@ -20,6 +20,7 @@ base = "main"                                # default main
 checks = ["go vet ./...", "go test ./..."]   # required; run before review
 verify = ["go test ./..."]                   # commands an agent may run to verify its work
 max_friction_per_ship = 3                    # default 3
+ignore_checks = ["Vercel"]                   # pull request checks ship does not wait on, by exact name
 ```
 
 Activate vouch rules for the repo with `vouch init`, then `vouch rules accept`. The repo needs CI:

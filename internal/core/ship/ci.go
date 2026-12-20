@@ -1,6 +1,10 @@
 package ship
 
-import "github.com/tunedev/foundry/internal/core/ports"
+import (
+	"slices"
+
+	"github.com/tunedev/foundry/internal/core/ports"
+)
 
 type CI int
 
@@ -35,4 +39,9 @@ func Verdict(checks []ports.Check) (CI, []ports.Check) {
 		return CIPending, nil
 	}
 	return CIGreen, nil
+}
+
+// Without returns checks minus those whose name is exactly one of names.
+func Without(checks []ports.Check, names []string) []ports.Check {
+	return slices.DeleteFunc(slices.Clone(checks), func(c ports.Check) bool { return slices.Contains(names, c.Name) })
 }

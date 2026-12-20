@@ -138,7 +138,7 @@ func cmdShip(ctx context.Context, cfg config.Config, args []string) int {
 	}
 	start := time.Now()
 	rep, err := app.Ship(ctx, w.shipDeps(), app.ShipInput{
-		Dir: w.dir, Repo: w.id, Base: w.repo.Base, Checks: w.repo.Checks, Recap: recap, Title: *title,
+		Dir: w.dir, Repo: w.id, Base: w.repo.Base, Checks: w.repo.Checks, IgnoreChecks: w.repo.IgnoreChecks, Recap: recap, Title: *title,
 		CITimeout: cfg.CITimeout.Duration, CIPoll: cfg.CIPoll.Duration, RetryPause: cfg.RetryPause.Duration,
 		MaxReviewRounds: cfg.MaxReviewRounds,
 	})

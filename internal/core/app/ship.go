@@ -36,7 +36,7 @@ type ShipDeps struct {
 
 type ShipInput struct {
 	Dir, Repo, Base               string
-	Checks                        []string
+	Checks, IgnoreChecks          []string
 	Recap, Title                  string
 	CITimeout, CIPoll, RetryPause time.Duration
 	MaxReviewRounds               int
@@ -255,7 +255,7 @@ func waitCI(ctx context.Context, d ShipDeps, in ShipInput, branch, head string, 
 			if err := RetryOnce(ctx, in.RetryPause, func() (err error) { checks, err = d.Forge.Checks(ctx, in.Dir, pr.Number); return err }); err != nil {
 				return err
 			}
-			switch state, red := ship.Verdict(checks); state {
+			switch state, red := ship.Verdict(ship.Without(checks, in.IgnoreChecks)); state {
 			case ship.CIGreen:
 				return nil
 			case ship.CIRed:
