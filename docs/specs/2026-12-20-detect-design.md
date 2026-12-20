@@ -33,7 +33,10 @@ Success is the three checks in [Success](#success), in order.
 Two pull requests, one unknown each:
 
 1. **Runner and HTTP checks.** `foundry detect`, the finding contract, dedupe and filing, the timer,
-   the summary (a `Detect` section on `ports.Summary`, rendered by the Discord adapter), and `foundry probe site` with `links` and `redirects`, which need only `net/http`.
+   the summary (a `Detect` section on `ports.Summary`, rendered by the Discord adapter), a new
+   `Forge.LabelledIssues(ctx, dir, label)` listing issues in all states with body, state,
+   `stateReason` and `closedAt`, paginated with `gh api --paginate` (the open-only listing friction
+   uses stays as it is), and `foundry probe site` with `links` and `redirects`, which need only `net/http`.
    README documents `[[probe]]`, a `foundry.toml` for a Node/Next.js repo, and the vouch init steps.
 2. **Browser checks.** `console`, `a11y` and `perf` in `foundry probe site` through `chromedp`.
 
@@ -94,9 +97,12 @@ foundry detect --all    # every checkout under ~/.foundry/checkouts, one at a ti
 ```
 
 Per repo: take the lock `foundry work` takes (today the global `work.lock`; the per-repo lock once
-the autopilot spec's parallel item lands), so probes never run while work changes the checkout. Make
+the autopilot spec's parallel item lands), non-blocking, so probes never run while work changes the
+checkout. A held lock skips the repo, and the summary names it skipped. Detect holds the lock only
+while it reads `foundry.toml` and runs probes, and releases it before listing and filing; a work
+tick that falls in that window is skipped, which is accepted while probes take minutes. Make
 sure the `source:detect` label exists beside the friction labels. List every issue labelled
-`source:detect`, in all states and every page, through the forge's issue list, parse the marker
+`source:detect`, in all states and every page, through `Forge.LabelledIssues`, parse the marker
 from each body, and compare keys exactly; issue search is not used. Run each probe, then for each
 finding, against the newest issue with its key:
 
@@ -137,7 +143,7 @@ from it, breadth first, up to `--max-pages`.
 | `a11y` | an axe-core violation of impact serious or critical | `a11y:<page path>:<rule id>` |
 | `perf` | LCP over 2.5s or CLS over 0.1 on load, the Web Vitals "good" bounds, median of three loads | `perf:<page path>:<metric>` |
 
-If the start URL itself fails, the probe prints one finding, `site:<url> unreachable`, and stops, so
+If the start URL itself fails, the probe prints one finding, key `site:unreachable`, title `<url> unreachable`, and stops, so
 an outage files one issue, not one per link.
 
 Keys are normalised so they are stable across deploys and within the contract: query strings are
