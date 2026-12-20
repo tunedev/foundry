@@ -55,6 +55,7 @@ timeout = "5m"          # default 5m
 
 - `name` is unique in the file, `[a-z0-9-]+`, and part of every finding key.
 - `run` runs with `sh -c` in the repo's checkout, like `checks`.
+- `kind` must parse with `friction.ParseKind`; anything else is a config error, exit 2.
 - A repo without `[[probe]]` is skipped by `foundry detect`.
 
 ## The finding contract
@@ -70,7 +71,7 @@ A probe writes one JSON object per line to stdout and exits 0, whether or not it
 | `key` | Required, at most 200 characters, stable across runs for the same fault |
 | `title` | Required, one line, at most 120 characters |
 | `body` | Required markdown: what was seen, where, and how to reproduce |
-| `kind` | Optional; overrides the probe's `kind` |
+| `kind` | Optional; overrides the probe's `kind`. Must parse with `friction.ParseKind` |
 
 A non-zero exit, a timeout, or a line that does not parse fails that probe: no findings from it are
 filed, and the summary names it. Other probes still run. Stderr goes to the log.
@@ -103,16 +104,17 @@ while it reads `foundry.toml` and runs probes, and releases it before listing an
 tick that falls in that window is skipped, which is accepted while probes take minutes. Make
 sure the `source:detect` label exists beside the friction labels. List every issue labelled
 `source:detect`, in all states and every page, through `Forge.LabelledIssues`, parse the marker
-from each body, and compare keys exactly; issue search is not used. Run each probe, then for each
-finding, against the newest issue with its key:
+from each body, and compare keys exactly; issue search is not used. Run each probe, collapse
+its findings by issue key (the first wins, the rest count as seen), then for each finding, against
+the newest issue with its key:
 
 | Newest issue with the key | Action |
 |---|---|
 | none | filed |
 | open | seen: nothing written |
-| closed as not planned | suppressed: nothing written, counted |
-| closed as completed less than `regression_grace` ago | seen: nothing written (the fix may not be deployed yet) |
-| closed as completed longer ago | filed, body links the closed issue as a regression |
+| closed as not planned or as duplicate | suppressed: nothing written, counted |
+| closed as completed, or with no or any other reason, less than `regression_grace` ago | seen: nothing written (the fix may not be deployed yet) |
+| closed as completed, or with no or any other reason, longer ago | filed, body links the closed issue as a regression |
 
 A retry of a create repeats the listing first, as friction filing does, so a retried create never
 files a key twice. The owner silences a false positive by closing its issue as not planned.
@@ -122,7 +124,8 @@ the summary and filed by later runs. Issues are opened as the bot, so `foundry w
 Findings that stop appearing are not closed; the fix's PR closes its issue.
 
 The summary goes to Discord through the existing `Notifier`, one message per repo run: filed, seen,
-held back by the cap, and failed probes. Exit 0 when every probe ran, 1 when any failed, 2 on a
+suppressed, held back by the cap, skipped, and failed probes. A detect summary carries only its
+`Detect` section; the Discord adapter renders that section alone, and the work fields are not filled. Exit 0 when every probe ran, 1 when any failed, 2 on a
 config error.
 
 ## foundry probe site
@@ -132,7 +135,8 @@ foundry probe site <url> [--check links,redirects,console,a11y,perf] [--redirect
                          [--max-pages 50]
 ```
 
-Default `--check` is every check the binary has. Pages are the start URL and same-host links found
+Default `--check` is every check the binary has. Only `http` and `https` links and assets are
+checked; `mailto:`, `tel:`, `javascript:` and other schemes are ignored. Pages are the start URL and same-host links found
 from it, breadth first, up to `--max-pages`.
 
 | Check | Finding | Key |
@@ -192,14 +196,16 @@ End to end, as before: real git against a local origin, fake `gh`, and a local `
 | Same run again | nothing written; summary counts two seen |
 | Finding whose issue closed as completed over `regression_grace` ago | new issue linking the closed one |
 | Finding whose issue closed as completed within `regression_grace` | nothing written |
-| Finding whose issue closed as not planned | nothing written; counted suppressed |
+| Finding whose issue closed as not planned, or as duplicate | nothing written; counted suppressed |
+| Probe prints two lines with the same key | one issue |
+| Probe with `kind = "bug"` in `foundry.toml` | exit 2 |
 | Key's issue on the second page of the listing | seen, not refiled |
 | Create fails after GitHub made the issue, then retried | one issue |
 | Six findings, cap 5 | five filed, one capped |
-| Probe exits 1, or prints a bad line | nothing filed from it; others filed; exit 1 |
+| Probe exits 1, prints a bad line, or a line with `"kind":"bug"` | nothing filed from it; others filed; exit 1 |
 | Finding with an email in its body | not filed; counted unsafe |
 | Repo with no `[[probe]]` | skipped |
-| Site with a 404 link and a 500 asset | two `links` findings with their pages |
+| Site with a 404 link, a 500 asset and a `mailto:` link | two `links` findings with their pages; none from the `mailto:` |
 | `--redirect` answered by a 302, or ending elsewhere | one `redirects` finding each |
 | Start URL refuses connections | exactly one `unreachable` finding |
 | Asset `/_next/static/chunks/a3f9c0d1e2.js` 404s, then `b7e2...js` after a redeploy | one key across both; a 300-character URL yields a key within 200 |
