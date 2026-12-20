@@ -49,6 +49,8 @@ PR. Nothing ships the finished work again.
   records older than it, so an agent that never runs ship is classified on this run alone. An end-to-end
   test seeds rounds at `max_review_rounds - 1` and an old stop record, and checks that the re-ship gets
   the full round budget and that its outcome ignores the old record.
+- `app.WorkDeps` gains `SaveRounds`, wired to `store.SaveRounds` in `workDeps()`; its `LastShip` gains the
+  `since` argument, in `WorkDeps` and in the `wire.go` closure over `store.LastRun`.
 - `ports.AgentJob` gains `Existing bool`: the adapter fetches `origin <branch>` and adds the worktree on the
   local branch from `origin/<branch>`, not a new branch from `origin/<base>`.
 - `work.Pick` returns each picked issue with the PR to re-ship, if any.
