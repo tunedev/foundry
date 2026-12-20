@@ -24,16 +24,6 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 		fmt.Fprint(os.Stderr, usage)
 		return exitUsage
 	}
-	unlock, held, err := lockWork(filepath.Join(cfg.Home, "work.lock"))
-	if err != nil {
-		return usageErr(err)
-	}
-	if held {
-		slog.InfoContext(ctx, "work skipped: another run holds the lock")
-		fmt.Println("skip: another foundry work run holds the lock")
-		return exitOK
-	}
-	defer unlock()
 	if cfg.BotName == "" || cfg.BotEmail == "" {
 		return usageErr(errors.New("work: set bot_name and bot_email in config.toml"))
 	}
@@ -41,10 +31,29 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 	if err != nil {
 		return usageErr(err)
 	}
-	w, err := wireRepo(ctx, cfg)
+	cwd, err := os.Getwd()
 	if err != nil {
 		return usageErr(err)
 	}
+	return workRepo(ctx, cfg, sec, cwd)
+}
+
+// workRepo works the repo checked out at dir under that repo's lock; a held lock skips it.
+func workRepo(ctx context.Context, cfg config.Config, sec secrets, dir string) int {
+	w, err := wireRepoAt(ctx, cfg, dir)
+	if err != nil {
+		return usageErr(err)
+	}
+	unlock, held, err := lockWork(repoLockPath(cfg.Home, w.id))
+	if err != nil {
+		return usageErr(err)
+	}
+	if held {
+		slog.InfoContext(ctx, "work skipped: another run holds the repo lock", "repo", w.id)
+		fmt.Printf("skip: another foundry work run holds %s\n", w.id)
+		return exitOK
+	}
+	defer unlock()
 	w.forge.Token = sec.githubToken
 	var login string
 	if err := app.RetryOnce(ctx, cfg.RetryPause.Duration, func() (err error) { login, err = w.forge.Login(ctx, w.dir); return err }); err != nil {
@@ -58,7 +67,7 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 		u, _ := os.UserHomeDir()
 		vouchHome = filepath.Join(u, ".vouch")
 	}
-	agentHome := filepath.Join(cfg.Home, "agent")
+	agentHome := agentHomePath(cfg.Home, w.id)
 	home := claude.Home{BotName: cfg.BotName, BotEmail: cfg.BotEmail, HooksPath: filepath.Join(vouchHome, "githooks"),
 		Verify: w.repo.Verify, Secrets: []string{cfg.GitHubTokenFile, cfg.ClaudeTokenFile, cfg.DiscordWebhookFile}}
 	if err := claude.PrepareHome(agentHome, home); err != nil {
@@ -80,6 +89,12 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 	return exitOK
 }
 
+// repoLockPath is the lock that keeps two work runs off one repo, keyed by owner and name.
+func repoLockPath(home, id string) string { return filepath.Join(home, "locks", id+".lock") }
+
+// agentHomePath is the agent's HOME for one repo, so concurrent repo runs never share Claude Code state.
+func agentHomePath(home, id string) string { return filepath.Join(home, "agent", id) }
+
 // checkBotLogin fails unless the bot token's login is bot_name, the login claims and trust are compared against.
 func checkBotLogin(login, bot string) error {
 	if !strings.EqualFold(login, bot) {
@@ -97,6 +112,9 @@ func owner(id string) string {
 // lockWork takes an exclusive, non-blocking flock on path; held reports that another process has it. The
 // kernel drops the lock when its holder exits, however it exits.
 func lockWork(path string) (unlock func(), held bool, err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, false, err
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, false, err

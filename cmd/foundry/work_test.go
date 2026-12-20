@@ -144,7 +144,7 @@ func TestWorkShipsReadyIssueToHandOff(t *testing.T) {
 	if d := w.discordBodies(); len(d) != 1 || !strings.Contains(d[0], "pull/1") || !strings.Contains(d[0], `"allowed_mentions":{"parse":[]}`) {
 		t.Fatalf("discord %q", d)
 	}
-	b, _ := os.ReadFile(filepath.Join(w.home, "agent", ".claude", "settings.json"))
+	b, _ := os.ReadFile(filepath.Join(w.home, "agent", "acme", "widget", ".claude", "settings.json"))
 	for _, rule := range []string{`"Bash(gh:*)"`, `"Bash(git -c:*)"`, `"blockReadsOutsideWorkingDirectories": true`,
 		`"Read(/` + filepath.Join(w.home, "secrets", "github-token") + `)"`} {
 		if !strings.Contains(string(b), rule) {
@@ -326,7 +326,8 @@ func TestWorkRepicksWhenTheNewClaimExpiresAfterARejection(t *testing.T) {
 func TestWorkSkipsWhileAnotherRunHoldsTheLock(t *testing.T) {
 	w := newWorkWorld(t)
 	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour)) + `]}`)
-	f, _ := os.OpenFile(filepath.Join(w.home, "work.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	os.MkdirAll(filepath.Join(w.home, "locks", "acme"), 0o755)
+	f, _ := os.OpenFile(filepath.Join(w.home, "locks", "acme", "widget.lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	defer f.Close()
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
@@ -340,7 +341,8 @@ func TestWorkSkipsWhileAnotherRunHoldsTheLock(t *testing.T) {
 func TestWorkTakesAStaleLockFile(t *testing.T) {
 	w := newWorkWorld(t)
 	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour)) + `]}`)
-	w.write(w.home, "work.lock", "")
+	os.MkdirAll(filepath.Join(w.home, "locks", "acme"), 0o755)
+	w.write(filepath.Join(w.home, "locks", "acme"), "widget.lock", "")
 	if _, _, code := w.work(); code != 0 || len(w.gh().PRs) != 1 {
 		t.Fatalf("code %d prs %d", code, len(w.gh().PRs))
 	}
@@ -436,8 +438,8 @@ func TestWorkFailsAtStartupOnASecretSplitAcrossLines(t *testing.T) {
 func TestWorkStartsEachAgentWithoutClaudeCodeState(t *testing.T) {
 	w := newWorkWorld(t)
 	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(3*time.Hour)) + `,` + fmt.Sprintf(readyIssue, 2, 2, ago(time.Hour)) + `]}`)
-	os.MkdirAll(filepath.Join(w.home, "agent"), 0o700)
-	w.write(filepath.Join(w.home, "agent"), ".claude.json", "{}")
+	os.MkdirAll(filepath.Join(w.home, "agent", "acme", "widget"), 0o700)
+	w.write(filepath.Join(w.home, "agent", "acme", "widget"), ".claude.json", "{}")
 	if _, _, code := w.work(); code != 0 {
 		t.Fatalf("code %d", code)
 	}
@@ -506,5 +508,19 @@ func TestWorkFailsAtStartupWhenBotNameIsNotTheTokensLogin(t *testing.T) {
 	w.setGH(`{"user":"FOUNDRY-BOT"}`)
 	if _, errOut, code := w.work(); code != 0 {
 		t.Fatalf("a login differing only in case: code %d\n%s", code, errOut)
+	}
+}
+
+func TestWorkIgnoresTheOldGlobalLock(t *testing.T) {
+	w := newWorkWorld(t)
+	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour)) + `]}`)
+	os.MkdirAll(w.home, 0o755)
+	f, _ := os.OpenFile(filepath.Join(w.home, "work.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, code := w.work(); code != 0 || len(w.gh().PRs) != 1 {
+		t.Fatalf("code %d prs %d\n%s", code, len(w.gh().PRs), out)
 	}
 }

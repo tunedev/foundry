@@ -30,17 +30,23 @@ type repoEnv struct {
 
 // wireRepo resolves the repo containing the working directory and loads its foundry.toml.
 func wireRepo(ctx context.Context, cfg config.Config) (repoEnv, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return repoEnv{cfg: cfg}, err
+	}
+	return wireRepoAt(ctx, cfg, cwd)
+}
+
+// wireRepoAt resolves the repo containing dir and loads its foundry.toml.
+func wireRepoAt(ctx context.Context, cfg config.Config, dir string) (repoEnv, error) {
 	w := repoEnv{
 		cfg:   cfg,
 		git:   gitx.Git{Timeout: cfg.CallTimeout.Duration},
 		forge: github.GitHub{Timeout: cfg.CallTimeout.Duration},
 		store: store.Store{Home: cfg.Home},
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return w, err
-	}
-	if w.dir, err = w.git.Toplevel(ctx, cwd); err != nil {
+	var err error
+	if w.dir, err = w.git.Toplevel(ctx, dir); err != nil {
 		return w, err
 	}
 	if w.repo, err = config.LoadRepo(w.dir); err != nil {
