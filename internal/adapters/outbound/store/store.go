@@ -47,6 +47,7 @@ type Run struct {
 	Outcome string    `json:"outcome"`
 	PRURL   string    `json:"pr_url,omitempty"`
 	Detail  string    `json:"detail,omitempty"`
+	Notes   []string  `json:"notes,omitempty"`
 	WallMS  int64     `json:"wall_ms"`
 }
 

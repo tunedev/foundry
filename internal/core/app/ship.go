@@ -48,6 +48,8 @@ type Report struct {
 	Passed       []string
 	Step         string
 	PRURL        string
+	// Notes says what ignore_checks hid on the head ship judged.
+	Notes []string
 }
 
 const HandOff = "hand-off"
@@ -72,7 +74,10 @@ func Ship(ctx context.Context, d ShipDeps, in ShipInput) (Report, error) {
 			r.PRURL = pr.URL
 			return err
 		}},
-		{"ci", func(ctx context.Context) error { return waitCI(ctx, d, in, r.Branch, head, pr) }},
+		{"ci", func(ctx context.Context) (err error) {
+			r.Notes, err = waitCI(ctx, d, in, r.Branch, head, pr)
+			return err
+		}},
 		{"friction", func(context.Context) error { return frictionGiven(d, in.Repo, r.Branch) }},
 	}
 	for _, s := range steps {
@@ -247,32 +252,39 @@ func sameBody(a, b string) bool {
 
 // waitCI polls the pull request until the forge reports head as its head and every check on it is green,
 // a check fails, or in.CITimeout passes.
-func waitCI(ctx context.Context, d ShipDeps, in ShipInput, branch, head string, pr ports.PR) error {
+// waitCI polls the pull request until the forge reports head as its head and every check on it that
+// in.IgnoreChecks does not name is green, a check fails, or in.CITimeout passes. It returns notes on what
+// the ignored names hid.
+func waitCI(ctx context.Context, d ShipDeps, in ShipInput, branch, head string, pr ports.PR) ([]string, error) {
 	deadline := time.Now().Add(in.CITimeout)
 	for {
 		if pr.HeadSHA == head {
 			var checks []ports.Check
 			if err := RetryOnce(ctx, in.RetryPause, func() (err error) { checks, err = d.Forge.Checks(ctx, in.Dir, pr.Number); return err }); err != nil {
-				return err
+				return nil, err
 			}
-			switch state, red := ship.Verdict(ship.Without(checks, in.IgnoreChecks)); state {
+			judged := ship.Without(checks, in.IgnoreChecks)
+			if len(checks) > 0 && len(judged) == 0 {
+				return nil, needs("ci", "every check on %s is in ignore_checks, so nothing is left to judge; remove one from ignore_checks in foundry.toml", short(head))
+			}
+			switch state, red := ship.Verdict(judged); state {
 			case ship.CIGreen:
-				return nil
+				return ship.Ignored(checks, in.IgnoreChecks), nil
 			case ship.CIRed:
-				return needs("ci", "failing checks on %s; fix them, commit, rerun:\n%s", short(head), describe(red))
+				return nil, needs("ci", "failing checks on %s; fix them, commit, rerun:\n%s", short(head), describe(red))
 			}
 		}
 		if time.Now().After(deadline) {
-			return needs("ci", "checks on %s still pending after %s; rerun foundry ship", short(head), in.CITimeout)
+			return nil, needs("ci", "checks on %s still pending after %s; rerun foundry ship", short(head), in.CITimeout)
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(in.CIPoll):
 		}
 		if pr.HeadSHA != head {
 			if err := RetryOnce(ctx, in.RetryPause, func() (err error) { pr, _, err = d.Forge.FindPR(ctx, in.Dir, branch); return err }); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
