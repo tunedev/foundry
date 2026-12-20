@@ -82,9 +82,11 @@ The recommended option and why. When already decided: which document settled it,
 a change would contradict a record, the agent either supersedes that record (`Supersedes:`, and the
 new record's decision is the one agents follow) or recommends `close`; citing the same record
 unchanged with `proceed` would loop, and ship refuses it: when the issue's needs-decision
-comment carries a `Record: NNNN` line, a `proceed` record must carry `Supersedes: NNNN`. The needs-decision comment is the newest comment by the bot
-that starts `foundry: this needs a decision.`, the text `foundry work` already posts with that label;
-other comments, the owner's included, are never read for `Record:`. A needs-decision comment
+comment carries a `Record: NNNN` line, a `proceed` record must carry `Supersedes: NNNN`. Every comment foundry posts when it applies a needs-decision
+label ends with the marker `<!-- foundry:needs-decision -->`: the agent's needs-decision outcome and
+a rejected PR's `was closed without merging` comment both gain it. The needs-decision comment is the
+newest bot comment carrying the marker; other comments, the owner's included, are never read for
+`Record:`. A needs-decision comment
 without that line constrains nothing.
 
 The PR carries the recap headings plus `## Recommendation`, whose first line is the one-line
@@ -170,6 +172,7 @@ End to end, as before: real git against a local origin, fake `gh`, `vouch` and `
 | Issue's needs-decision comment has `Record: 0003`; record says `proceed` without `Supersedes: 0003` | ship stops at preflight |
 | Needs-decision comment with no `Record:` line; record says `proceed` | shipped |
 | Owner comment containing `Record: 0003` after foundry's needs-decision comment without one | guard unchanged; shipped |
+| Earlier round's comment has `Record: 0003`; a later work PR is closed without merging; record says `proceed` without `Supersedes:` | shipped (the rejection comment is the newest marked one) |
 | Issue with both `friction:needs-decision` and `work:needs-decision` | `decision:stuck`, comment says why |
 | Work agent ends needs-decision with `Record: 0003` | foundry's comment carries `Record: 0003` |
 | After 0006 with `Supersedes: 0003` merges | every lane's prompt lists 0003 as superseded |
