@@ -13,13 +13,15 @@ PR. Nothing ships the finished work again.
 
 - **Which PRs.** An open PR whose head is `friction/<n>-<run>` and whose author is the bot (`bot_name`),
   for a `friction:ready` issue `#<n>` that pick would otherwise take: trusted author, not claimed, not stuck.
-  When several match, the highest PR number. A PR by anyone else that closes `#<n>` still blocks the issue,
-  as today.
+  When several match, the highest PR number. Any open PR not authored by the bot whose head starts with
+  `friction/<n>-` or whose body closes `#<n>` blocks the issue, re-ship included.
 - **Claim.** foundry claims the issue with the PR's `<run>`, not the current run's ID, so the existing claim
   release finds the PR on that branch and treats it as for any other run.
 - **Run.** The agent starts in a fresh worktree on the PR's branch, checked out from
-  `origin/friction/<n>-<run>`, not from `origin/<base>`. Its prompt names the PR and the last stuck comment's
-  reason, and tells it to run `foundry ship` until it prints `ready for human`, changing code only when ship
+  `origin/friction/<n>-<run>`, not from `origin/<base>`. Its prompt names the PR and the reason from the newest comment
+  by `bot_name` whose first line starts `foundry: run ` and contains ` stuck (`: only the reason inside the
+  parentheses is used, never other comment text, since anyone can comment on an issue. With no such comment
+  the prompt gives no reason. The prompt tells it to run `foundry ship` until it prints `ready for human`, changing code only when ship
   stops on something code can fix. The same rules apply as for a fresh issue: needs-decision and stuck
   replies, and GitHub only through foundry.
 - **Outcome.** Classified and applied as for a fresh run: ready for human, needs decision or stuck. A stop
@@ -40,7 +42,8 @@ PR. Nothing ships the finished work again.
 - `ports.PR` gains `Author`; the GitHub adapter reads it.
 - `ports.AgentJob` gains `Start`, the ref the worktree branches from; empty means `origin/<base>`.
 - `work.Pick` returns each picked issue with the PR to re-ship, if any.
-- `work.ReshipPrompt` builds the re-ship prompt.
+- `work.StuckReason` reads the reason from the issue's comments, as above; `work.ReshipPrompt` builds the
+  re-ship prompt.
 
 ## Not built
 
