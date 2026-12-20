@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -34,8 +35,9 @@ const usage = `usage: foundry <command>
         file a friction report, or comment on a similar open one
   friction none --reason <r>
         record that this branch hit no friction
-  work
-        release stale claims, then run an agent on each ready friction issue and send a summary
+  work [--all]
+        release stale claims, then run an agent on each ready friction issue and send a summary;
+        --all works every checkout under ~/.foundry/checkouts, up to max_parallel at once
   config
         print the resolved config
 `
@@ -73,13 +75,21 @@ func dispatch(args []string) int {
 		return usageErr(err)
 	}
 	defer shutdown(context.WithoutCancel(ctx))
-	ctx, span := telemetry.Start(ctx, "foundry."+args[0], os.Getenv)
+	ctx, span := telemetry.Start(ctx, spanName(args), os.Getenv)
 	defer span.End()
 	code := command(ctx, cfg, args)
 	if code != exitOK {
 		span.SetStatus(codes.Error, "exit "+strconv.Itoa(code))
 	}
 	return code
+}
+
+// spanName names a command's root span: foundry.work.all for work --all, else foundry.<command>.
+func spanName(args []string) string {
+	if args[0] == "work" && slices.Contains(args[1:], "--all") {
+		return "foundry.work.all"
+	}
+	return "foundry." + args[0]
 }
 
 func command(ctx context.Context, cfg config.Config, args []string) int {
@@ -248,16 +258,20 @@ func cmdConfig(cfg config.Config) int {
 
 // stopWith prints why a command stopped, as the last line an agent reads, and returns exitStop.
 func stopWith(err error) int {
+	fmt.Println(stopLine(err))
+	return exitStop
+}
+
+// stopLine says why a command stopped.
+func stopLine(err error) string {
 	var na *app.NeedsAction
 	switch {
 	case errors.As(err, &na):
-		fmt.Printf("stop at %s: %s\n", na.Step, na.Detail)
+		return fmt.Sprintf("stop at %s: %s", na.Step, na.Detail)
 	case errors.Is(err, ports.ErrTransient):
-		fmt.Printf("stop: transient failure survived one retry; rerun later: %v\n", err)
-	default:
-		fmt.Printf("stop: %v\n", err)
+		return fmt.Sprintf("stop: transient failure survived one retry; rerun later: %v", err)
 	}
-	return exitStop
+	return fmt.Sprintf("stop: %v", err)
 }
 
 func outcome(err error) string {

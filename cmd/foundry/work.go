@@ -4,36 +4,40 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/tunedev/foundry/internal/adapters/outbound/claude"
+	"github.com/tunedev/foundry/internal/adapters/outbound/github"
+	"github.com/tunedev/foundry/internal/adapters/outbound/gitx"
 	"github.com/tunedev/foundry/internal/config"
 	"github.com/tunedev/foundry/internal/core/app"
+	"github.com/tunedev/foundry/internal/telemetry"
 )
 
 type secrets struct{ githubToken, claudeToken, discordWebhook string }
 
 func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
-	if len(args) > 0 {
+	all := slices.Equal(args, []string{"--all"})
+	if len(args) > 0 && !all {
 		fmt.Fprint(os.Stderr, usage)
 		return exitUsage
 	}
-	unlock, held, err := lockWork(filepath.Join(cfg.Home, "work.lock"))
-	if err != nil {
-		return usageErr(err)
-	}
-	if held {
-		slog.InfoContext(ctx, "work skipped: another run holds the lock")
-		fmt.Println("skip: another foundry work run holds the lock")
-		return exitOK
-	}
-	defer unlock()
 	if cfg.BotName == "" || cfg.BotEmail == "" {
 		return usageErr(errors.New("work: set bot_name and bot_email in config.toml"))
 	}
@@ -41,28 +45,184 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 	if err != nil {
 		return usageErr(err)
 	}
-	w, err := wireRepo(ctx, cfg)
+	if all {
+		dirs, err := checkouts(cfg.Home)
+		if err != nil {
+			return usageErr(err)
+		}
+		if len(dirs) == 0 {
+			fmt.Println("nothing to work: no checkouts under " + filepath.Join(cfg.Home, "checkouts"))
+			return exitOK
+		}
+		repo, ok := firstRepo(ctx, cfg, dirs)
+		if !ok {
+			return usageErr(fmt.Errorf("work: no checkout under %s is a git repo", filepath.Join(cfg.Home, "checkouts")))
+		}
+		if code := botLogin(ctx, cfg, sec, repo); code != exitOK {
+			return code
+		}
+		return workAll(ctx, cfg, sec, dirs)
+	}
+	cwd, err := os.Getwd()
 	if err != nil {
 		return usageErr(err)
 	}
-	w.forge.Token = sec.githubToken
+	if code := botLogin(ctx, cfg, sec, cwd); code != exitOK {
+		return code
+	}
+	return workRepo(ctx, cfg, sec, cwd, &lines{})
+}
+
+// firstRepo is the first of dirs that is a checkout, so a broken one never decides the login read.
+func firstRepo(ctx context.Context, cfg config.Config, dirs []string) (string, bool) {
+	for _, d := range dirs {
+		if isCheckout(ctx, cfg, d) == nil {
+			return d, true
+		}
+	}
+	return "", false
+}
+
+// isCheckout reports an error unless dir is the top of its own git repo, so a plain directory never stands for
+// a repo that contains it.
+func isCheckout(ctx context.Context, cfg config.Config, dir string) error {
+	top, err := gitx.Git{Timeout: cfg.CallTimeout.Duration}.Toplevel(ctx, dir)
+	if err != nil {
+		return err
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	if top != real {
+		return fmt.Errorf("work: %s is not the top of a git repo", dir)
+	}
+	return nil
+}
+
+// botLogin checks once, from dir, that the bot token acts as bot_name.
+func botLogin(ctx context.Context, cfg config.Config, sec secrets, dir string) int {
+	forge := github.GitHub{Timeout: cfg.CallTimeout.Duration, Token: sec.githubToken}
 	var login string
-	if err := app.RetryOnce(ctx, cfg.RetryPause.Duration, func() (err error) { login, err = w.forge.Login(ctx, w.dir); return err }); err != nil {
+	if err := app.RetryOnce(ctx, cfg.RetryPause.Duration, func() (err error) { login, err = forge.Login(ctx, dir); return err }); err != nil {
 		return stopWith(fmt.Errorf("work: reading the bot token's GitHub login: %w", err))
 	}
 	if err := checkBotLogin(login, cfg.BotName); err != nil {
 		return usageErr(err)
 	}
+	return exitOK
+}
+
+// checkouts are the directories and symlinks directly under <home>/checkouts, sorted; a missing directory has
+// none.
+func checkouts(home string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(home, "checkouts"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var dirs []string
+	for _, e := range entries {
+		if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+			dirs = append(dirs, filepath.Join(home, "checkouts", e.Name()))
+		}
+	}
+	return dirs, err
+}
+
+// workAll runs workRepo on every dir, at most cfg.MaxParallel at once, each under a foundry.work span; a repo
+// still waiting for a slot when ctx ends never starts. It returns exitStop if any repo run did not end exitOK or
+// never started.
+func workAll(ctx context.Context, cfg config.Config, sec secrets, dirs []string) int {
+	slots := make(chan struct{}, cfg.MaxParallel)
+	var wg sync.WaitGroup
+	var stopped atomic.Bool
+	for _, dir := range dirs {
+		wg.Go(func() {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-ctx.Done():
+				stopped.Store(true)
+				return
+			}
+			if ctx.Err() != nil {
+				stopped.Store(true)
+				return
+			}
+			ctx, span := otel.Tracer(telemetry.Scope).Start(ctx, "foundry.work", trace.WithAttributes(attribute.String("repo.dir", dir)))
+			defer span.End()
+			out := &lines{all: true, prefix: filepath.Base(dir) + " "}
+			var code int
+			if err := isCheckout(ctx, cfg, dir); err != nil {
+				code = out.fail(err)
+			} else {
+				code = workRepo(ctx, cfg, sec, dir, out)
+			}
+			if code != exitOK {
+				stopped.Store(true)
+				span.SetStatus(codes.Error, "exit "+strconv.Itoa(code))
+			}
+		})
+	}
+	wg.Wait()
+	if stopped.Load() {
+		return exitStop
+	}
+	return exitOK
+}
+
+// lines prints one repo run's output a whole line at a time; under --all each line starts with the repo.
+type lines struct {
+	all    bool
+	prefix string
+}
+
+func (l *lines) repo(id string) {
+	if l.all {
+		l.prefix = id + " "
+	}
+}
+
+func (l *lines) say(format string, a ...any) { fmt.Print(l.prefix + fmt.Sprintf(format, a...) + "\n") }
+
+func (l *lines) fail(err error) int {
+	fmt.Fprint(os.Stderr, l.prefix+"foundry: "+err.Error()+"\n")
+	return exitUsage
+}
+
+func (l *lines) stop(err error) int {
+	l.say("%s", stopLine(err))
+	return exitStop
+}
+
+// workRepo works the repo checked out at dir under that repo's lock; a held lock skips it.
+func workRepo(ctx context.Context, cfg config.Config, sec secrets, dir string, out *lines) int {
+	w, err := wireRepoAt(ctx, cfg, dir)
+	if err != nil {
+		return out.fail(err)
+	}
+	out.repo(w.id)
+	unlock, held, err := lockWork(repoLockPath(cfg.Home, w.id))
+	if err != nil {
+		return out.fail(err)
+	}
+	if held {
+		slog.InfoContext(ctx, "work skipped: another run holds the repo lock", "repo", w.id)
+		out.say("skip: another foundry work run holds %s", w.id)
+		return exitOK
+	}
+	defer unlock()
+	w.forge.Token = sec.githubToken
 	vouchHome := os.Getenv("VOUCH_HOME")
 	if vouchHome == "" {
 		u, _ := os.UserHomeDir()
 		vouchHome = filepath.Join(u, ".vouch")
 	}
-	agentHome := filepath.Join(cfg.Home, "agent")
+	agentHome := agentHomePath(cfg.Home, w.id)
 	home := claude.Home{BotName: cfg.BotName, BotEmail: cfg.BotEmail, HooksPath: filepath.Join(vouchHome, "githooks"),
 		Verify: w.repo.Verify, Secrets: []string{cfg.GitHubTokenFile, cfg.ClaudeTokenFile, cfg.DiscordWebhookFile}}
 	if err := claude.PrepareHome(agentHome, home); err != nil {
-		return usageErr(err)
+		return out.fail(err)
 	}
 	window, _ := cfg.Window()
 	s, err := app.Work(ctx, w.workDeps(sec, agentEnv(cfg, sec, agentHome, vouchHome, os.Getenv)), app.WorkInput{
@@ -72,13 +232,19 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 		IssueTimeout: cfg.IssueTimeout.Duration, RetryPause: cfg.RetryPause.Duration, MaxIssues: cfg.MaxIssuesPerRun, MaxTurns: cfg.MaxTurns,
 	})
 	for _, is := range s.Issues {
-		fmt.Printf("#%d %s %s %s\n", is.Number, is.Outcome, is.Reason, is.PRURL)
+		out.say("#%d %s %s %s", is.Number, is.Outcome, is.Reason, is.PRURL)
 	}
 	if err != nil {
-		return stopWith(err)
+		return out.stop(err)
 	}
 	return exitOK
 }
+
+// repoLockPath is the lock that keeps two work runs off one repo, keyed by owner and name.
+func repoLockPath(home, id string) string { return filepath.Join(home, "locks", id+".lock") }
+
+// agentHomePath is the agent's HOME for one repo, so concurrent repo runs never share Claude Code state.
+func agentHomePath(home, id string) string { return filepath.Join(home, "agent", id) }
 
 // checkBotLogin fails unless the bot token's login is bot_name, the login claims and trust are compared against.
 func checkBotLogin(login, bot string) error {
@@ -97,6 +263,9 @@ func owner(id string) string {
 // lockWork takes an exclusive, non-blocking flock on path; held reports that another process has it. The
 // kernel drops the lock when its holder exits, however it exits.
 func lockWork(path string) (unlock func(), held bool, err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, false, err
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, false, err

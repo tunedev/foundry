@@ -1,7 +1,8 @@
 // Command fakeclaude stands in for claude in foundry's end-to-end tests. It reads the prompt on stdin, takes
 // the issue number from "Closes #<n>", records its environment and prompt in $FAKE_LOGS/claude-<n>.env and
 // .prompt, records in .state whether $HOME/.claude.json existed, then writes that file as claude does, and acts out the scenario in $FAKE_LOGS/claude-<n>.scenario (default ship): ship, needs-decision,
-// stuck, hang, crash or review-loop. It runs foundry with its own environment, so TRACEPARENT passes through.
+// stuck, hang, crash, review-loop, or slow, which appends "start <unix-nano>" and "end <unix-nano>"
+// lines to claude-<n>.span around a 400ms sleep and then ships. It runs foundry with its own environment, so TRACEPARENT passes through.
 package main
 
 import (
@@ -37,6 +38,13 @@ func main() {
 	os.WriteFile(state, []byte("{}"), 0o600)
 	scenario, _ := os.ReadFile(filepath.Join(logs, "claude-"+n+".scenario"))
 	switch strings.TrimSpace(string(scenario)) {
+	case "slow":
+		span(n, "start")
+		time.Sleep(400 * time.Millisecond)
+		span(n, "end")
+		commit("fix #" + n)
+		foundry("friction", "none", "--reason", "smooth run")
+		result(lastLine(foundry("ship", "--recap", recap(n))))
 	case "", "ship":
 		commit("fix #" + n)
 		foundry("friction", "none", "--reason", "smooth run")
@@ -97,4 +105,10 @@ func result(text string) {
 	b, _ := json.Marshal(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": text,
 		"session_id": "fake-session", "num_turns": 3, "total_cost_usd": 0.25, "modelUsage": map[string]any{"fake-model": map[string]any{}}})
 	fmt.Println(string(b))
+}
+
+func span(n, edge string) {
+	f, _ := os.OpenFile(filepath.Join(logs, "claude-"+n+".span"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	fmt.Fprintf(f, "%s %d\n", edge, time.Now().UnixNano())
+	f.Close()
 }

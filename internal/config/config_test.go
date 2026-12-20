@@ -109,3 +109,13 @@ func TestLoadRejectsReservedAgentPassEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestMaxParallelDefaultsToTenAndRejectsZero(t *testing.T) {
+	c, err := Load(t.TempDir(), env(nil))
+	if err != nil || c.MaxParallel != 10 {
+		t.Fatalf("%d %v", c.MaxParallel, err)
+	}
+	if _, err := Load(t.TempDir(), env(map[string]string{"FOUNDRY_MAX_PARALLEL": "0"})); err == nil || !strings.Contains(err.Error(), "max_parallel must be at least 1") {
+		t.Errorf("zero: %v", err)
+	}
+}

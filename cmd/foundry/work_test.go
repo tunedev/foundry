@@ -144,14 +144,14 @@ func TestWorkShipsReadyIssueToHandOff(t *testing.T) {
 	if d := w.discordBodies(); len(d) != 1 || !strings.Contains(d[0], "pull/1") || !strings.Contains(d[0], `"allowed_mentions":{"parse":[]}`) {
 		t.Fatalf("discord %q", d)
 	}
-	b, _ := os.ReadFile(filepath.Join(w.home, "agent", ".claude", "settings.json"))
+	b, _ := os.ReadFile(filepath.Join(w.home, "agent", "acme", "widget", ".claude", "settings.json"))
 	for _, rule := range []string{`"Bash(gh:*)"`, `"Bash(git -c:*)"`, `"blockReadsOutsideWorkingDirectories": true`,
 		`"Read(/` + filepath.Join(w.home, "secrets", "github-token") + `)"`} {
 		if !strings.Contains(string(b), rule) {
 			t.Fatalf("agent settings lack %s:\n%s", rule, b)
 		}
 	}
-	if entries, _ := os.ReadDir(filepath.Join(w.home, "worktrees")); len(entries) != 0 {
+	if entries, _ := os.ReadDir(filepath.Join(w.home, "worktrees", "acme", "widget")); len(entries) != 0 {
 		t.Fatalf("worktrees left: %v", entries)
 	}
 }
@@ -191,7 +191,7 @@ func TestWorkKillsHungAgent(t *testing.T) {
 	if pid == 0 || running(pid, 3*time.Second) {
 		t.Fatalf("child %d still running", pid)
 	}
-	if entries, _ := os.ReadDir(filepath.Join(w.home, "worktrees")); len(entries) != 0 {
+	if entries, _ := os.ReadDir(filepath.Join(w.home, "worktrees", "acme", "widget")); len(entries) != 0 {
 		t.Fatalf("worktrees left: %v", entries)
 	}
 }
@@ -326,7 +326,8 @@ func TestWorkRepicksWhenTheNewClaimExpiresAfterARejection(t *testing.T) {
 func TestWorkSkipsWhileAnotherRunHoldsTheLock(t *testing.T) {
 	w := newWorkWorld(t)
 	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour)) + `]}`)
-	f, _ := os.OpenFile(filepath.Join(w.home, "work.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	os.MkdirAll(filepath.Join(w.home, "locks", "acme"), 0o755)
+	f, _ := os.OpenFile(filepath.Join(w.home, "locks", "acme", "widget.lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	defer f.Close()
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
@@ -340,7 +341,8 @@ func TestWorkSkipsWhileAnotherRunHoldsTheLock(t *testing.T) {
 func TestWorkTakesAStaleLockFile(t *testing.T) {
 	w := newWorkWorld(t)
 	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour)) + `]}`)
-	w.write(w.home, "work.lock", "")
+	os.MkdirAll(filepath.Join(w.home, "locks", "acme"), 0o755)
+	w.write(filepath.Join(w.home, "locks", "acme"), "widget.lock", "")
 	if _, _, code := w.work(); code != 0 || len(w.gh().PRs) != 1 {
 		t.Fatalf("code %d prs %d", code, len(w.gh().PRs))
 	}
@@ -436,8 +438,8 @@ func TestWorkFailsAtStartupOnASecretSplitAcrossLines(t *testing.T) {
 func TestWorkStartsEachAgentWithoutClaudeCodeState(t *testing.T) {
 	w := newWorkWorld(t)
 	w.setGH(`{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(3*time.Hour)) + `,` + fmt.Sprintf(readyIssue, 2, 2, ago(time.Hour)) + `]}`)
-	os.MkdirAll(filepath.Join(w.home, "agent"), 0o700)
-	w.write(filepath.Join(w.home, "agent"), ".claude.json", "{}")
+	os.MkdirAll(filepath.Join(w.home, "agent", "acme", "widget"), 0o700)
+	w.write(filepath.Join(w.home, "agent", "acme", "widget"), ".claude.json", "{}")
 	if _, _, code := w.work(); code != 0 {
 		t.Fatalf("code %d", code)
 	}
