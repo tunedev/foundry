@@ -43,6 +43,7 @@ type Config struct {
 	ClaimLease         Duration `toml:"claim_lease"`
 	IssueTimeout       Duration `toml:"issue_timeout"`
 	MaxIssuesPerRun    int      `toml:"max_issues_per_run"`
+	MaxParallel        int      `toml:"max_parallel"`
 	MaxTurns           int      `toml:"max_turns"`
 	GitHubTokenFile    string   `toml:"github_token_file"`
 	ClaudeTokenFile    string   `toml:"claude_token_file"`
@@ -65,6 +66,7 @@ func Defaults() Config {
 		ClaimLease:      Duration{2 * time.Hour},
 		IssueTimeout:    Duration{45 * time.Minute},
 		MaxIssuesPerRun: 3,
+		MaxParallel:     10,
 		MaxTurns:        150,
 	}
 }
@@ -167,6 +169,7 @@ func (c *Config) durations() map[string]*Duration {
 func (c *Config) ints() map[string]*int {
 	return map[string]*int{
 		"max_review_rounds": &c.MaxReviewRounds, "max_issues_per_run": &c.MaxIssuesPerRun, "max_turns": &c.MaxTurns,
+		"max_parallel": &c.MaxParallel,
 	}
 }
 
