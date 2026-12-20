@@ -43,8 +43,12 @@ PR. Nothing ships the finished work again.
 - The run uses the PR's branch `friction/<n>-<run>` everywhere a fresh run uses its own: the agent job's
   branch, so ship updates the same PR; the ship record and review rounds read for the outcome and metrics;
   and the stuck comment, which names the PR's run.
-- Ship records and review rounds count only from the re-ship's start, so the old run's stop or its
-  `max_review_rounds` count never ends the re-ship or decides its outcome.
+- The old run never ends the re-ship or decides its outcome. Before the agent starts, work resets the
+  branch's review rounds (`SaveRounds(repo, branch, ship.Rounds{})`), so ship's own `max_review_rounds`
+  check starts from zero. `LastShip` takes a `since time.Time`, the re-ship's start, and ignores ship
+  records older than it, so an agent that never runs ship is classified on this run alone. An end-to-end
+  test seeds rounds at `max_review_rounds - 1` and an old stop record, and checks that the re-ship gets
+  the full round budget and that its outcome ignores the old record.
 - `ports.AgentJob` gains `Existing bool`: the adapter fetches `origin <branch>` and adds the worktree on the
   local branch from `origin/<branch>`, not a new branch from `origin/<base>`.
 - `work.Pick` returns each picked issue with the PR to re-ship, if any.
