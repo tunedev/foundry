@@ -477,7 +477,7 @@ func TestShipSkipsChecksTheRepoIgnores(t *testing.T) {
 	w.git(w.checkout, "commit", "-qam", "ignore Vercel")
 	w.setGH(`{"checks":[[{"name":"build","bucket":"pass"},{"name":"Vercel","bucket":"fail","link":"https://vercel/invite"}]]}`)
 	out, _, code := w.foundry("ship", "--recap", w.recap())
-	if code != 1 || !strings.Contains(out, "ok ci") || !strings.Contains(out, "stop at friction") {
+	if code != 1 || !strings.Contains(out, "ok ci") || !strings.Contains(out, "note: ignored check Vercel is fail") || !strings.Contains(out, "stop at friction") {
 		t.Fatalf("code %d\n%s", code, out)
 	}
 
@@ -485,6 +485,63 @@ func TestShipSkipsChecksTheRepoIgnores(t *testing.T) {
 	w.commit("second change")
 	out, _, code = w.foundry("ship", "--recap", w.recap())
 	if code != 1 || !strings.Contains(out, "stop at ci") || !strings.Contains(out, "https://ci/run/9") {
+		t.Fatalf("code %d\n%s", code, out)
+	}
+}
+
+func TestShipNotesAnIgnoredNameThatMatchesNoCheck(t *testing.T) {
+	w := newWorld(t, "feat")
+	w.write(w.checkout, "foundry.toml", "checks = [\"true\"]\nignore_checks = [\"vercel\"]\n")
+	w.git(w.checkout, "commit", "-qam", "ignore a misspelt check")
+	w.setGH(`{"checks":[[{"name":"build","bucket":"pass"},{"name":"Vercel","bucket":"pass"}]]}`)
+	out, _, code := w.foundry("ship", "--recap", w.recap())
+	if code != 1 || !strings.Contains(out, "ok ci") || !strings.Contains(out, `note: ignore_checks name "vercel" matched no check`) {
+		t.Fatalf("code %d\n%s", code, out)
+	}
+}
+
+func TestShipExplainsATimeoutWhenEveryCheckIsIgnored(t *testing.T) {
+	w := newWorld(t, "feat")
+	w.env = append(w.env, "FOUNDRY_CI_TIMEOUT=50ms")
+	w.write(w.checkout, "foundry.toml", "checks = [\"true\"]\nignore_checks = [\"Vercel\"]\n")
+	w.git(w.checkout, "commit", "-qam", "ignore the only check")
+	w.setGH(`{"checks":[[{"name":"Vercel","bucket":"fail"}]]}`)
+	out, _, code := w.foundry("ship", "--recap", w.recap())
+	if code != 1 || !strings.Contains(out, "stop at ci") || !strings.Contains(out, "every check on") {
+		t.Fatalf("code %d\n%s", code, out)
+	}
+}
+
+func TestShipWaitsForACheckThatRegistersAfterTheIgnoredOne(t *testing.T) {
+	w := newWorld(t, "feat")
+	w.write(w.checkout, "foundry.toml", "checks = [\"true\"]\nignore_checks = [\"Vercel\"]\n")
+	w.git(w.checkout, "commit", "-qam", "ignore Vercel")
+	w.setGH(`{"checks":[[{"name":"Vercel","bucket":"fail"}],[{"name":"Vercel","bucket":"fail"},{"name":"build","bucket":"pass"}]]}`)
+	out, _, code := w.foundry("ship", "--recap", w.recap())
+	if code != 1 || !strings.Contains(out, "ok ci") || w.gh().ChecksCalls != 2 {
+		t.Fatalf("code %d checks calls %d\n%s", code, w.gh().ChecksCalls, out)
+	}
+}
+
+func TestShipNotesAMisspeltIgnoreNameWhenCIFails(t *testing.T) {
+	w := newWorld(t, "feat")
+	w.write(w.checkout, "foundry.toml", "checks = [\"true\"]\nignore_checks = [\"vercel\"]\n")
+	w.git(w.checkout, "commit", "-qam", "ignore a misspelt check")
+	w.setGH(`{"checks":[[{"name":"build","bucket":"pass"},{"name":"Vercel","bucket":"fail","link":"https://vercel/invite"}]]}`)
+	out, _, code := w.foundry("ship", "--recap", w.recap())
+	if code != 1 || !strings.Contains(out, "stop at ci") || !strings.Contains(out, `note: ignore_checks name "vercel" matched no check`) {
+		t.Fatalf("code %d\n%s", code, out)
+	}
+}
+
+func TestShipNotesAMisspeltIgnoreNameAtTheCITimeout(t *testing.T) {
+	w := newWorld(t, "feat")
+	w.env = append(w.env, "FOUNDRY_CI_TIMEOUT=50ms")
+	w.write(w.checkout, "foundry.toml", "checks = [\"true\"]\nignore_checks = [\"vercel\"]\n")
+	w.git(w.checkout, "commit", "-qam", "ignore a misspelt check")
+	w.setGH(`{"checks":[[{"name":"build","bucket":"pass"},{"name":"Vercel","bucket":"pending"}]]}`)
+	out, _, code := w.foundry("ship", "--recap", w.recap())
+	if code != 1 || !strings.Contains(out, "still pending") || !strings.Contains(out, `note: ignore_checks name "vercel" matched no check`) {
 		t.Fatalf("code %d\n%s", code, out)
 	}
 }

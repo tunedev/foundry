@@ -11,6 +11,8 @@ Run `foundry ship` from the repo. Read its last line, do what it says, and rerun
 ## When it stops
 
 - `stop at preflight`, `stop at checks` or `stop at ci`: fix the cause, commit, rerun.
+- `stop at ci` saying every check is in `ignore_checks`: report it to the user and stop; do not edit
+  `ignore_checks` yourself.
 - `stop at review: vouch did not pass`: fix vouch's findings, commit, rerun. Never run `vouch ack` or
   `vouch rules accept`.
 - `stop at review: vouch failed to run`: report the error to the user and stop.
@@ -26,6 +28,11 @@ Run `foundry ship` from the repo. Read its last line, do what it says, and rerun
   force-push.
 - `stop at friction`: report friction as below, then rerun.
 - `stop: transient failure`: rerun once; if it stops the same way, report the error to the user.
+
+## Notes
+
+ship may print `note:` lines above its last line. Pass each one on to the user. If one says an
+`ignore_checks` name matched no check, report the name: it is likely misspelt.
 
 ## Reporting friction
 

@@ -155,8 +155,11 @@ func cmdShip(ctx context.Context, cfg config.Config, args []string) int {
 	for _, s := range rep.Passed {
 		fmt.Println("ok", s)
 	}
+	for _, n := range rep.Notes {
+		fmt.Println("note:", n)
+	}
 	run := store.Run{Time: start, Kind: "ship", Repo: rep.Repo, Branch: rep.Branch, Step: rep.Step,
-		Outcome: outcome(err), PRURL: rep.PRURL, Detail: detail(err), WallMS: time.Since(start).Milliseconds()}
+		Outcome: outcome(err), PRURL: rep.PRURL, Detail: detail(err), Notes: rep.Notes, WallMS: time.Since(start).Milliseconds()}
 	if rerr := w.store.AppendRun(run); rerr != nil {
 		slog.ErrorContext(ctx, "run record not written", "error", rerr.Error())
 	}
