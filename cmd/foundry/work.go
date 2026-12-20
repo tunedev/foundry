@@ -73,15 +73,31 @@ func cmdWork(ctx context.Context, cfg config.Config, args []string) int {
 	return workRepo(ctx, cfg, sec, cwd, &lines{})
 }
 
-// firstRepo is the first of dirs that is inside a git repo, so a broken checkout never decides the login read.
+// firstRepo is the first of dirs that is a checkout, so a broken one never decides the login read.
 func firstRepo(ctx context.Context, cfg config.Config, dirs []string) (string, bool) {
-	g := gitx.Git{Timeout: cfg.CallTimeout.Duration}
 	for _, d := range dirs {
-		if _, err := g.Toplevel(ctx, d); err == nil {
+		if isCheckout(ctx, cfg, d) == nil {
 			return d, true
 		}
 	}
 	return "", false
+}
+
+// isCheckout reports an error unless dir is the top of its own git repo, so a plain directory never stands for
+// a repo that contains it.
+func isCheckout(ctx context.Context, cfg config.Config, dir string) error {
+	top, err := gitx.Git{Timeout: cfg.CallTimeout.Duration}.Toplevel(ctx, dir)
+	if err != nil {
+		return err
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	if top != real {
+		return fmt.Errorf("work: %s is not the top of a git repo", dir)
+	}
+	return nil
 }
 
 // botLogin checks once, from dir, that the bot token acts as bot_name.
@@ -124,7 +140,14 @@ func workAll(ctx context.Context, cfg config.Config, sec secrets, dirs []string)
 			defer func() { <-slots }()
 			ctx, span := otel.Tracer(telemetry.Scope).Start(ctx, "foundry.work", trace.WithAttributes(attribute.String("repo.dir", dir)))
 			defer span.End()
-			if code := workRepo(ctx, cfg, sec, dir, &lines{all: true, prefix: filepath.Base(dir) + " "}); code != exitOK {
+			out := &lines{all: true, prefix: filepath.Base(dir) + " "}
+			var code int
+			if err := isCheckout(ctx, cfg, dir); err != nil {
+				code = out.fail(err)
+			} else {
+				code = workRepo(ctx, cfg, sec, dir, out)
+			}
+			if code != exitOK {
 				stopped.Store(true)
 				span.SetStatus(codes.Error, "exit "+strconv.Itoa(code))
 			}

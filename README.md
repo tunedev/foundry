@@ -47,7 +47,8 @@ each in a fresh worktree under `~/.foundry/worktrees/<owner>/<name>`, as the bot
 `~/.foundry/agent/<owner>/<name>`. Each issue ends `ready-for-human`,
 `needs-decision` or `stuck`, and the run summary goes to Discord. A run holds that repo's lock,
 `~/.foundry/locks/<owner>/<name>.lock`; another run reaching a held repo skips it. `foundry work --all` works
-every checkout at once, up to `max_parallel`, and exits 1 if any repo run stopped. The timer runs it every
+every checkout at once, up to `max_parallel`, and exits 1 if any repo run stopped; a directory there that is
+not the top of its own git repo is reported and skipped. The timer runs it every
 30 minutes. The agent runs in Claude Code's auto mode, so it
 can run the repo's own tools (`npm ci`, `go test`). Deny rules refuse commands starting with `gh`,
 `git push`, `vouch ack` or `vouch rules`, and Read of foundry's secret files; they match prefixes, so

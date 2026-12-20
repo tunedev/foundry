@@ -270,3 +270,19 @@ func TestWorkAllReadsTheBotLoginFromARealCheckout(t *testing.T) {
 		t.Fatalf("code %d\n%s%s", code, out, errOut)
 	}
 }
+
+func TestWorkAllSkipsADirectoryThatOnlyResolvesToAParentRepo(t *testing.T) {
+	w := newAllWorld(t, "a")
+	w.git("", "init", "-q", "-b", "main", w.home)
+	w.write(w.home, "foundry.toml", "checks = [\"true\"]\nverify = [\"true\"]\n")
+	w.git("", "clone", "-q", "--bare", w.home, filepath.Join(w.root, "remotes", "acme", "home.git"))
+	w.git(w.home, "remote", "add", "origin", filepath.Join(w.root, "remotes", "acme", "home.git"))
+	os.MkdirAll(filepath.Join(w.home, "checkouts", "junk"), 0o755)
+	issue := `{"issues":[` + fmt.Sprintf(readyIssue, 1, 1, ago(time.Hour)) + `]}`
+	w.setGHOf("a", issue)
+	w.setGHOf("home", issue)
+	out, errOut, code := w.workAll()
+	if code != 1 || !strings.Contains(out+errOut, "is not the top of a git repo") || len(w.ghOf("a").PRs) != 1 || w.ghOf("home").Writes != 0 {
+		t.Fatalf("code %d home writes %d\n%s%s", code, w.ghOf("home").Writes, out, errOut)
+	}
+}
