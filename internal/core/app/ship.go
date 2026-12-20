@@ -250,12 +250,10 @@ func sameBody(a, b string) bool {
 	return norm(a) == norm(b)
 }
 
-// waitCI polls the pull request until the forge reports head as its head and every check on it is green,
-// a check fails, or in.CITimeout passes.
 // waitCI polls the pull request until the forge reports head as its head and every check on it that
 // in.IgnoreChecks does not name is green, a check fails, or in.CITimeout passes. A list whose every check
 // is ignored counts as pending, since other checks may not have registered yet. It returns notes on what
-// the ignored names hid.
+// the ignored names hid, on a green or a red verdict.
 func waitCI(ctx context.Context, d ShipDeps, in ShipInput, branch, head string, pr ports.PR) ([]string, error) {
 	deadline := time.Now().Add(in.CITimeout)
 	allIgnored := false
@@ -267,11 +265,12 @@ func waitCI(ctx context.Context, d ShipDeps, in ShipInput, branch, head string, 
 			}
 			judged := ship.Without(checks, in.IgnoreChecks)
 			allIgnored = len(checks) > 0 && len(judged) == 0
+			notes := ship.Ignored(checks, in.IgnoreChecks)
 			switch state, red := ship.Verdict(judged); state {
 			case ship.CIGreen:
-				return ship.Ignored(checks, in.IgnoreChecks), nil
+				return notes, nil
 			case ship.CIRed:
-				return nil, needs("ci", "failing checks on %s; fix them, commit, rerun:\n%s", short(head), describe(red))
+				return notes, needs("ci", "failing checks on %s; fix them, commit, rerun:\n%s", short(head), describe(red))
 			}
 		}
 		if time.Now().After(deadline) && allIgnored {

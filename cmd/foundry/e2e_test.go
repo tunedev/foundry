@@ -522,3 +522,14 @@ func TestShipWaitsForACheckThatRegistersAfterTheIgnoredOne(t *testing.T) {
 		t.Fatalf("code %d checks calls %d\n%s", code, w.gh().ChecksCalls, out)
 	}
 }
+
+func TestShipNotesAMisspeltIgnoreNameWhenCIFails(t *testing.T) {
+	w := newWorld(t, "feat")
+	w.write(w.checkout, "foundry.toml", "checks = [\"true\"]\nignore_checks = [\"vercel\"]\n")
+	w.git(w.checkout, "commit", "-qam", "ignore a misspelt check")
+	w.setGH(`{"checks":[[{"name":"build","bucket":"pass"},{"name":"Vercel","bucket":"fail","link":"https://vercel/invite"}]]}`)
+	out, _, code := w.foundry("ship", "--recap", w.recap())
+	if code != 1 || !strings.Contains(out, "stop at ci") || !strings.Contains(out, `note: ignore_checks name "vercel" matched no check`) {
+		t.Fatalf("code %d\n%s", code, out)
+	}
+}
