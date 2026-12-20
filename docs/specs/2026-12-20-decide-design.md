@@ -85,7 +85,9 @@ unchanged with `proceed` would loop, and ship refuses it: when the issue's needs
 comment carries a `Record: NNNN` line, a `proceed` record must carry `Supersedes: NNNN`. Every comment foundry posts when it applies a needs-decision
 label ends with the marker `<!-- foundry:needs-decision -->`: the agent's needs-decision outcome and
 a rejected PR's `was closed without merging` comment both gain it. The needs-decision comment is the
-newest bot comment carrying the marker; other comments, the owner's included, are never read for
+newest bot comment carrying the marker. One helper applies a needs-decision label and posts the marked
+comment together, and every path that sends an issue to needs-decision goes through it, so no later lane
+can leave the marker out; other comments, the owner's included, are never read for
 `Record:`. A needs-decision comment
 without that line constrains nothing.
 
