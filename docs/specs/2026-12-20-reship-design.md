@@ -40,7 +40,13 @@ PR. Nothing ships the finished work again.
 ## Changes
 
 - `ports.PR` gains `Author`; the GitHub adapter reads it.
-- `ports.AgentJob` gains `Start`, the ref the worktree branches from; empty means `origin/<base>`.
+- The run uses the PR's branch `friction/<n>-<run>` everywhere a fresh run uses its own: the agent job's
+  branch, so ship updates the same PR; the ship record and review rounds read for the outcome and metrics;
+  and the stuck comment, which names the PR's run.
+- Ship records and review rounds count only from the re-ship's start, so the old run's stop or its
+  `max_review_rounds` count never ends the re-ship or decides its outcome.
+- `ports.AgentJob` gains `Existing bool`: the adapter fetches `origin <branch>` and adds the worktree on the
+  local branch from `origin/<branch>`, not a new branch from `origin/<base>`.
 - `work.Pick` returns each picked issue with the PR to re-ship, if any.
 - `work.StuckReason` reads the reason from the issue's comments, as above; `work.ReshipPrompt` builds the
   re-ship prompt.
